@@ -70,6 +70,10 @@ struct Operator { authority: Pubkey, builder_code: Pubkey, fee_bps: u16, name: [
 - `tighten_limits` takes a full new rule set and refuses (6011 LoosenNotReady) if any field is looser: use `queue_loosen`. Weekend strictness: off < reduced(2) < block(1).
 - Caller `max_notional_usd = 0` means no extra sub-cap; `expires_ts = 0` means no expiry.
 - Market orders must carry a price limit (else 6006). `guarded_reduce_only` forces Phoenix `OrderFlags::ReduceOnly` itself and skips checks 3-8; cancels and reduce-only stay allowed when paused.
+- Mark freshness: `MAX_MARK_AGE_SLOTS = 40`, below Phoenix's own limit (its margin views fail between 40 and 60 slots in the local fixture). Freshness and the band run right after the mark read and before any margin read; a Phoenix `OracleMarkPriceUnavailable` (12289) from the margin read is mapped to 6013 with an event.
+- Pipeline stages: static checks (paused, market, size, notional) -> mark read -> freshness + band -> margin read -> loss window + loss budget -> Phoenix CPI -> post-trade position cap + leverage.
+- Open design question (reduce-only): `guarded_reduce_only` skips the price band (spec: reduce-only skips 3-8), so a compromised caller key could flatten a position at any price. Phoenix's ReduceOnly flag stops it growing risk, but not from giving away slippage. Decide whether to apply the band to reduce-only calls that carry a price.
+- To reduce an account that is already over its leverage cap, use `guarded_reduce_only`: a normal `guarded_market_order` is checked for leverage after the trade and refuses.
 - Weekend (6009) and cool-off (6010) checks are wired in sections 4 and 9.
 
 ## Checks, in order (each refusal = error + event)

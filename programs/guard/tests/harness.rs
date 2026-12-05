@@ -16,7 +16,7 @@ fn guard_loads_next_to_phoenix_and_rejects_unknown_instruction() {
     };
     prime_market(&mut context);
 
-    let unknown = Instruction { program_id, accounts: vec![], data: vec![0xEE; 8] };
+    let unknown = Instruction { program_id, accounts: vec![], data: vec![0xEE] };
     let err = context
         .try_send_instructions_with_metadata(with_compute_budget(unknown), "payer")
         .expect_err("unknown instruction must fail");
@@ -26,11 +26,11 @@ fn guard_loads_next_to_phoenix_and_rejects_unknown_instruction() {
     );
     assert!(err.meta.logs.iter().any(|l| l.contains("guard: unknown instruction")));
 
-    let short = Instruction { program_id, accounts: vec![], data: vec![1, 2, 3] };
+    let short = Instruction { program_id, accounts: vec![], data: vec![] };
     let err = context
         .try_send_instructions_with_metadata(with_compute_budget(short), "payer")
-        .expect_err("short data must fail");
-    assert!(err.meta.logs.iter().any(|l| l.contains("missing instruction discriminator")));
+        .expect_err("empty data must fail");
+    assert!(err.meta.logs.iter().any(|l| l.contains("missing instruction tag")));
 }
 
 #[test]

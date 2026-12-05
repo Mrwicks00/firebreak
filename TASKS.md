@@ -21,14 +21,14 @@
 - [x] CI script: `scripts/ci.sh` (build SBF + tests, repo-local Phoenix binary cache, `HELIUS_RPC_URL` for refresh).
 
 ## 3. Guard core (single owner)
-- [ ] `init_limits`, `tighten_limits`, `queue_loosen`, `apply_pending`.
-- [ ] `register_caller` / `remove_caller` with sub-caps and expiry.
-- [ ] `guarded_market_order`, `guarded_limit_order`, `guarded_cancel`, `guarded_reduce_only`.
-- [ ] Checks: caller, paused, market allowlist, size, notional, price band, leverage, loss budget.
-- [ ] `snapshot_equity` + rolling loss window.
-- [ ] `pause`, `unpause` (delayed), `revoke`.
-- [ ] Events for every allowed/refused order.
-- [ ] Tests for every code + reduce-only always passes.
+- [x] `init_limits`, `tighten_limits`, `queue_loosen`, `apply_pending`.
+- [x] `register_caller` / `remove_caller` with sub-caps and expiry.
+- [x] `guarded_market_order`, `guarded_limit_order`, `guarded_cancel`, `guarded_reduce_only`.
+- [x] Checks: caller, paused, market allowlist, size, notional, price band, leverage, loss budget (+ mark freshness 6013). Weekend and cool-off land in sections 4 and 9.
+- [x] `snapshot_equity` + rolling loss window.
+- [x] `pause`, `unpause` (delayed), `revoke`.
+- [x] Events for every allowed/refused order.
+- [x] Tests for every code in this section (6001-6008, 6011-6013) + reduce-only always passes (92 tests; 6009/6010 come with their checks).
 
 ## 4. Weekend mode
 - [ ] Market classification map (stock/ETF vs crypto).

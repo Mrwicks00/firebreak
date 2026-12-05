@@ -12,6 +12,7 @@ test       = false
 
 [dependencies]
 borsh = { version = "1.7", features = ["derive"] }
+bytemuck = "1.21"
 borsh-derive = "1.7"
 indexmap = "=2.14.2"
 phoenix-rise = { path = "../../third_party/rise-public/rust/sdk", default-features = false, features = [

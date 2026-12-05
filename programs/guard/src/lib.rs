@@ -2,12 +2,15 @@
 //! against the owner's limits before CPI. Section 2 scaffold: seeds, errors, events, state,
 //! entrypoint. Instructions arrive in section 3 (one per file under `ix/`).
 
+pub mod auth;
 pub mod checks;
 pub mod errors;
 pub mod events;
 pub mod ix;
 pub mod util;
+pub mod order;
 pub mod pending;
+pub mod phoenix;
 pub mod rules;
 pub mod seeds;
 pub mod state;
@@ -42,6 +45,11 @@ pub fn process_instruction(
         ix::APPLY_PENDING => ix::apply_pending::process(accounts, data),
         ix::REGISTER_CALLER => ix::register_caller::process(accounts, data),
         ix::REMOVE_CALLER => ix::remove_caller::process(accounts, data),
+        ix::GUARDED_MARKET_ORDER => ix::guarded_market_order::process(accounts, data),
+        ix::GUARDED_LIMIT_ORDER => ix::guarded_limit_order::process(accounts, data),
+        ix::GUARDED_CANCEL => ix::guarded_cancel::process(accounts, data),
+        ix::GUARDED_REDUCE_ONLY => ix::guarded_reduce_only::process(accounts, data),
+        ix::SNAPSHOT_EQUITY => ix::snapshot_equity::process(accounts, data),
         ix::PAUSE => ix::pause::process(accounts, data),
         ix::UNPAUSE => ix::unpause::process(accounts, data),
         ix::REVOKE => ix::revoke::process(accounts, data),

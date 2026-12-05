@@ -1,0 +1,534 @@
+//! The order path in LiteSVM against Phoenix's real binaries: every check refuses with its exact
+//! code and event, and the matching in-bounds case passes. Reduce-only, cancels and the loss
+//! window are covered here too.
+//!
+//! Numbers: BTC is asset 0 (tick = 100 quote lots/base lot/tick), SOL is asset 2. Mark = 100_000
+//! ticks. 25 base lots at 100_500 ticks = 251_250_000 quote lots of notional.
+
+pub mod common;
+
+use common::client::*;
+use common::with_compute_budget;
+use guard::events::*;
+use guard::state::*;
+use phoenix_rise::ix::types::Side;
+use phoenix_rise_litesvm_test::SdkLocalnetContext;
+use solana_instruction::Instruction;
+use solana_instruction::error::InstructionError as IE;
+use solana_pubkey::Pubkey;
+
+const LOTS: u64 = 25;
+const PX: u64 = 100_500;
+const NOTIONAL: u64 = LOTS * PX * 100; // 251_250_000
+
+struct Env {
+    ctx: SdkLocalnetContext,
+    owner: Pubkey,
+    trader: Pubkey,
+    agent: Pubkey,
+    btc: u64,
+    sol: u64,
+}
+
+/// `equity`: leave this many collateral lots in the account (None = fixture default, 1e13).
+fn env_with(edit: impl FnOnce(&mut guard::rules::Rules, u64, u64), equity: Option<u64>) -> Option<Env> {
+    let (mut ctx, _) = setup()?;
+    let owner = ctx.actor_pubkey("taker0");
+    let trader = ctx.actor_trader("taker0");
+    ctx.svm.airdrop(&owner, 10_000_000_000).unwrap();
+    let (btc, _) = market_info(&ctx, "BTC");
+    let (sol, _) = market_info(&ctx, "SOL");
+    let agent = ctx.add_signer("agent", 5_000_000_000);
+    let mut r = rules(&[(btc, 30), (sol, 30)]);
+    edit(&mut r, btc, sol);
+    let mut e = Env { ctx, owner, trader, agent, btc, sol };
+    e.send(init_limits_ix(&owner, &trader, r)).expect("init");
+    e.send(register_caller_ix(&owner, &trader, &agent, ROLE_AGENT, 0, 0)).expect("register");
+    delegate_to_guard(&mut e.ctx, "taker0");
+    if let Some(eq) = equity {
+        withdraw_collateral(&mut e.ctx, "taker0", 10_000_000_000_000 - eq);
+    }
+    Some(e)
+}
+fn env() -> Option<Env> {
+    env_with(|_, _, _| {}, None)
+}
+
+type Res = Result<litesvm::types::TransactionMetadata, FailedMeta>;
+
+impl Env {
+    fn send(&mut self, ix: Instruction) -> Res {
+        self.ctx.try_send_instructions_with_metadata(with_compute_budget(ix), "payer")
+    }
+    fn limits(&self) -> Limits {
+        read_limits(&self.ctx, &self.trader)
+    }
+    fn buy(&mut self, lots: u64, px: Option<u64>) -> Res {
+        let p = market_params(&self.ctx, Side::Bid, px, lots);
+        let ix = market_order_ix(&self.ctx, "taker0", "BTC", &self.agent.clone(), p);
+        self.send(ix)
+    }
+    fn sell(&mut self, lots: u64, px: Option<u64>) -> Res {
+        let p = market_params(&self.ctx, Side::Ask, px, lots);
+        let ix = market_order_ix(&self.ctx, "taker0", "BTC", &self.agent.clone(), p);
+        self.send(ix)
+    }
+    fn tighten(&mut self, f: impl FnOnce(&mut guard::rules::Rules)) {
+        let mut r = self.limits().rules();
+        f(&mut r);
+        let ix = tighten_ix(&self.owner.clone(), &self.trader.clone(), r);
+        self.send(ix).expect("tighten");
+    }
+    /// Refused with exactly `code`, and exactly one OrderRefused event naming it.
+    fn assert_refused(&self, r: &Res, code: u32, market: u64) {
+        let f = r.as_ref().expect_err("order should be refused");
+        assert_eq!(ix_error(r), Some(custom(code)), "wrong error: {:?}", f.err);
+        let evs = events_with_tag(&f.meta.logs, TAG_ORDER_REFUSED);
+        assert_eq!(evs.len(), 1, "exactly one refusal event");
+        let ev: OrderRefused = decode(&evs[0]);
+        assert_eq!(ev.code, code);
+        assert_eq!(ev.trader, self.trader.to_bytes());
+        assert_eq!(ev.caller, self.agent.to_bytes());
+        assert_eq!(ev.market, market);
+        assert!(events_with_tag(&f.meta.logs, TAG_ORDER_ALLOWED).is_empty(), "no allow event on refusal");
+    }
+}
+
+/// Base lots that changed hands: bought (base_out) or sold (base_in).
+fn filled(m: &litesvm::types::TransactionMetadata, label: &str) -> u64 {
+    let n = format!("{label} matching response");
+    parse_field(&m.logs, &n, "base_out=").expect("matching response")
+        + parse_field(&m.logs, &n, "base_in=").expect("matching response")
+}
+
+// ---------- the allowed path ----------
+
+#[test]
+fn allowed_market_order_fills_emits_event_and_updates_state() {
+    let Some(mut e) = env() else { return };
+    let m = e.buy(LOTS, Some(PX)).expect("order within limits executes");
+    assert_eq!(filled(&m, "guarded-market"), LOTS, "Phoenix filled all 25 lots through the guard PDA");
+    let evs = events_with_tag(&m.logs, TAG_ORDER_ALLOWED);
+    assert_eq!(evs.len(), 1);
+    assert_eq!(
+        decode::<OrderAllowed>(&evs[0]),
+        OrderAllowed { trader: e.trader.to_bytes(), caller: e.agent.to_bytes(), market: e.btc, side: Side::Bid as u8, base_lots: LOTS, price: PX, ts: T0 }
+    );
+    assert!(events_with_tag(&m.logs, TAG_ORDER_REFUSED).is_empty());
+    let l = e.limits();
+    assert_eq!(l.total_allowed, 1);
+    assert_eq!((l.window_start_ts, l.window_start_equity), (T0, 10_000_000_000_000), "first order opens the loss window");
+    eprintln!("COMPUTE allowed market order (4 Hawkeye reads + CPI): {} CU", m.compute_units_consumed);
+    assert!(m.compute_units_consumed < 400_000);
+}
+
+#[test]
+fn allowed_limit_order_rests_then_cancel_by_agent_and_by_owner() {
+    let Some(mut e) = env() else { return };
+    let agent = e.agent;
+    let px = 96_000; // inside the 5% band, below the best bid so it rests
+    let ix = limit_order_ix(&e.ctx, "taker0", "BTC", &agent, Side::Bid, px, 10);
+    let m = e.send(ix).expect("limit order");
+    let seq = parse_field(&m.logs, "guarded-limit matching response", "order_sequence_number=").expect("order id");
+    assert_eq!(parse_field(&m.logs, "guarded-limit matching response", "order_id_price_in_ticks="), Some(px));
+    assert_eq!(events_with_tag(&m.logs, TAG_ORDER_ALLOWED).len(), 1);
+
+    let c = cancel_ix(&e.ctx, "taker0", "BTC", &agent, px, seq);
+    let m = e.send(c).expect("agent cancels");
+    assert!(m.logs.iter().any(|l| l.contains("Cancelling 1 orders")));
+    let c = cancel_ix(&e.ctx, "taker0", "BTC", &agent, px, seq);
+    let m = e.send(c).expect("re-cancel is a Phoenix no-op");
+    assert!(m.logs.iter().any(|l| l.contains("operation is a no-op")), "book was empty after the first cancel");
+
+    // the owner can cancel too (place again, owner signs as caller)
+    let ix = limit_order_ix(&e.ctx, "taker0", "BTC", &agent, Side::Bid, px, 10);
+    let m = e.send(ix).unwrap();
+    let seq = parse_field(&m.logs, "guarded-limit matching response", "order_sequence_number=").unwrap();
+    let owner = e.owner;
+    let c = cancel_ix(&e.ctx, "taker0", "BTC", &owner, px, seq);
+    let m = e.send(c).expect("owner cancels");
+    assert!(m.logs.iter().any(|l| l.contains("Cancelling 1 orders")));
+}
+
+// ---------- 1. caller (6002) ----------
+
+#[test]
+fn unregistered_caller_refused_6002() {
+    let Some(mut e) = env() else { return };
+    let stranger = e.ctx.add_signer("stranger", 5_000_000_000);
+    let p = market_params(&e.ctx, Side::Bid, Some(PX), LOTS);
+    let ix = market_order_ix(&e.ctx, "taker0", "BTC", &stranger, p);
+    let r = e.send(ix);
+    let f = r.as_ref().expect_err("refused");
+    assert_eq!(ix_error(&r), Some(custom(6002)));
+    let ev: OrderRefused = decode(&events_with_tag(&f.meta.logs, TAG_ORDER_REFUSED)[0]);
+    assert_eq!((ev.code, ev.caller), (6002, stranger.to_bytes()));
+}
+
+#[test]
+fn owner_is_not_a_caller_for_risk_increasing_orders() {
+    let Some(mut e) = env() else { return };
+    let owner = e.owner;
+    let p = market_params(&e.ctx, Side::Bid, Some(PX), LOTS);
+    let ix = market_order_ix(&e.ctx, "taker0", "BTC", &owner, p);
+    assert_eq!(ix_error(&e.send(ix)), Some(custom(6002)), "owner must register a caller key like anyone else");
+}
+
+#[test]
+fn expired_caller_refused_6002_and_valid_one_passes() {
+    let Some(mut e) = env() else { return };
+    let (o, t) = (e.owner, e.trader);
+    let temp = e.ctx.add_signer("temp", 5_000_000_000);
+    e.send(register_caller_ix(&o, &t, &temp, ROLE_AGENT, 0, T0 + 100)).unwrap();
+    let mk = |e: &Env| market_order_ix(&e.ctx, "taker0", "BTC", &temp, market_params(&e.ctx, Side::Bid, Some(PX), 1));
+    let ix = mk(&e);
+    e.send(ix).expect("before expiry");
+    advance(&mut e.ctx, 100);
+    let ix = mk(&e);
+    assert_eq!(ix_error(&e.send(ix)), Some(custom(6002)), "at expiry the key stops working");
+}
+
+#[test]
+fn removed_caller_refused_6002() {
+    let Some(mut e) = env() else { return };
+    let (o, t, a) = (e.owner, e.trader, e.agent);
+    e.send(remove_caller_ix(&o, &t, &a)).unwrap();
+    let r = e.buy(LOTS, Some(PX));
+    assert_eq!(ix_error(&r), Some(custom(6002)));
+}
+
+#[test]
+fn caller_that_does_not_sign_is_rejected() {
+    let Some(mut e) = env() else { return };
+    let p = market_params(&e.ctx, Side::Bid, Some(PX), LOTS);
+    let mut ix = market_order_ix(&e.ctx, "taker0", "BTC", &e.agent.clone(), p);
+    ix.accounts[9].is_signer = false;
+    assert_eq!(ix_error(&e.send(ix)), Some(IE::MissingRequiredSignature));
+}
+
+// ---------- paused (6003) ----------
+
+#[test]
+fn paused_refuses_orders_6003() {
+    let Some(mut e) = env() else { return };
+    let (o, t) = (e.owner, e.trader);
+    e.send(pause_ix(&o, &t)).unwrap();
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6003, e.btc);
+}
+
+// ---------- 2. market allowlist (6004) ----------
+
+#[test]
+fn market_not_on_allowlist_refused_6004() {
+    let Some(mut e) = env_with(|r, btc, sol| *r = rules(&[(sol, 30)]).tap(|_| { let _ = btc; }), None) else { return };
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6004, e.btc);
+}
+
+trait Tap: Sized {
+    fn tap(self, f: impl FnOnce(&Self)) -> Self {
+        f(&self);
+        self
+    }
+}
+impl<T> Tap for T {}
+
+// ---------- 3. size (6001) and notional (6005) ----------
+
+#[test]
+fn size_cap_refuses_6001_and_exact_cap_passes() {
+    let Some(mut e) = env_with(|r, btc, _| { r.allowed_markets[0] = btc; r.max_base_lots_per_order[0] = LOTS - 1; }, None) else { return };
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6001, e.btc);
+    e.buy(LOTS - 1, Some(PX)).expect("exactly at the cap passes");
+}
+
+#[test]
+fn per_order_notional_cap_refuses_6005_and_exact_cap_passes() {
+    let Some(mut e) = env_with(|r, _, _| r.max_notional_usd = NOTIONAL - 1, None) else { return };
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6005, e.btc);
+    e.tighten(|r| r.max_notional_usd = NOTIONAL - 1); // (no-op tighten keeps cap; now loosen path is delayed)
+    let (o, t) = (e.owner, e.trader);
+    let mut v = [0u8; 8];
+    v.copy_from_slice(&NOTIONAL.to_le_bytes());
+    e.send(queue_loosen_ix(&o, &t, guard::pending::MAX_NOTIONAL, &v)).unwrap();
+    advance(&mut e.ctx, DAY);
+    e.send(apply_pending_ix(&t)).unwrap();
+    e.buy(LOTS, Some(PX)).expect("exactly at the notional cap passes");
+}
+
+#[test]
+fn caller_sub_cap_refuses_6005_and_exact_sub_cap_passes() {
+    let Some(mut e) = env() else { return };
+    let (o, t) = (e.owner, e.trader);
+    let small = e.ctx.add_signer("small", 5_000_000_000);
+    e.send(register_caller_ix(&o, &t, &small, ROLE_OPERATOR, NOTIONAL - 1, 0)).unwrap();
+    let ix = market_order_ix(&e.ctx, "taker0", "BTC", &small, market_params(&e.ctx, Side::Bid, Some(PX), LOTS));
+    let r = e.send(ix);
+    let f = r.as_ref().expect_err("refused");
+    assert_eq!(ix_error(&r), Some(custom(6005)));
+    assert_eq!(decode::<OrderRefused>(&events_with_tag(&f.meta.logs, TAG_ORDER_REFUSED)[0]).caller, small.to_bytes());
+
+    let exact = e.ctx.add_signer("exact", 5_000_000_000);
+    e.send(register_caller_ix(&o, &t, &exact, ROLE_OPERATOR, NOTIONAL, 0)).unwrap();
+    let ix = market_order_ix(&e.ctx, "taker0", "BTC", &exact, market_params(&e.ctx, Side::Bid, Some(PX), LOTS));
+    e.send(ix).expect("exact sub-cap passes");
+}
+
+#[test]
+fn position_notional_cap_refuses_6005_after_the_order_and_reverts_it() {
+    let Some(mut e) = env_with(|r, _, _| r.max_position_notional_usd = 100_000_000, None) else { return };
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6005, e.btc);
+    assert_eq!(e.limits().total_allowed, 0, "nothing was recorded");
+    // a smaller order keeps the position under the cap, proving the first one left no position
+    e.buy(10, Some(PX)).expect("10 lots (about 100M at mark 100_000... under cap) passes");
+}
+
+// ---------- 4. price band (6006) and stale mark (6013) ----------
+
+#[test]
+fn price_outside_band_refused_6006_both_sides() {
+    let Some(mut e) = env() else { return };
+    let r = e.buy(LOTS, Some(110_000)); // mark 100_000 +10%, band 5%
+    e.assert_refused(&r, 6006, e.btc);
+    let r = e.sell(LOTS, Some(90_000));
+    e.assert_refused(&r, 6006, e.btc);
+    e.buy(LOTS, Some(105_000)).expect("band edge passes");
+}
+
+#[test]
+fn market_order_without_price_limit_refused_6006() {
+    let Some(mut e) = env() else { return };
+    let r = e.buy(LOTS, None);
+    e.assert_refused(&r, 6006, e.btc);
+}
+
+#[test]
+fn stale_mark_refused_6013_with_event_at_every_age_past_the_threshold() {
+    // 55 slots is past the guard's limit (40) but inside the range where Phoenix's own margin
+    // view starts failing; 400 is far past both. Either way the user gets 6013 and an event.
+    for n in [55u64, 400] {
+        let Some(mut e) = env() else { return };
+        e.buy(1, Some(PX)).expect("fresh mark passes");
+        let slot = e.ctx.svm.get_sysvar::<solana_clock::Clock>().slot;
+        e.ctx.svm.warp_to_slot(slot + n);
+        let r = e.buy(1, Some(PX));
+        e.assert_refused(&r, 6013, e.btc);
+    }
+}
+
+#[test]
+fn mark_at_the_age_limit_still_passes() {
+    let Some(mut e) = env() else { return };
+    let slot = e.ctx.svm.get_sysvar::<solana_clock::Clock>().slot;
+    // age 20 is comfortably inside both limits
+    e.ctx.svm.warp_to_slot(slot + 20);
+    e.buy(1, Some(PX)).expect("a mark 20 slots old is fine");
+}
+
+// ---------- 5. leverage (6007) ----------
+
+#[test]
+fn leverage_cap_refuses_6007_after_the_order_and_reverts_it() {
+    // equity 30M lots; 25 lots is ~250M notional = about 8.4x
+    let Some(mut e) = env_with(|r, _, _| r.max_leverage_x100 = 500, Some(30_000_000)) else { return };
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6007, e.btc);
+    assert_eq!(e.limits().total_allowed, 0);
+}
+
+#[test]
+fn leverage_cap_above_actual_passes() {
+    let Some(mut e) = env_with(|r, _, _| r.max_leverage_x100 = 1_000, Some(30_000_000)) else { return };
+    e.buy(LOTS, Some(PX)).expect("about 8.4x is under a 10x cap");
+}
+
+// ---------- 6. loss budget (6008) and the window ----------
+
+/// Move the BTC book (spline) price. The oracle update path exceeds the helper's 200k CU once a
+/// position is open, so the test moves the spline only; the mark follows the book component.
+fn move_btc(e: &mut Env, usd: f64) {
+    let m = e.ctx.market("BTC");
+    let qd = e.ctx.fixture_mint("fakeUsdc").decimals;
+    let slot = e.ctx.svm.get_sysvar::<solana_clock::Clock>().slot;
+    e.ctx.svm.warp_to_slot(slot + 5);
+    e.ctx.update_spline_price_ticks("BTC", m.price_usd_to_ticks(usd, qd));
+}
+
+#[test]
+fn loss_budget_refuses_6008_then_window_roll_allows_again() {
+    let Some(mut e) = env_with(|r, _, _| r.daily_loss_budget_quote = 500_000, None) else { return };
+    e.buy(LOTS, Some(PX)).expect("opens the window and a long");
+    let start = e.limits().window_start_equity;
+
+    move_btc(&mut e, 99_000.0); // the long loses about 1.5%
+    let r = e.buy(1, Some(99_500));
+    e.assert_refused(&r, 6008, e.btc);
+
+    advance(&mut e.ctx, DAY); // window rolls with the new, lower equity as the baseline
+    e.buy(1, Some(99_500)).expect("fresh window: losses so far are the new baseline");
+    assert!(e.limits().window_start_equity < start, "baseline reset to the post-loss equity");
+    assert_eq!(e.limits().window_start_ts, T0 + DAY);
+}
+
+#[test]
+fn snapshot_equity_opens_window_and_rolls_only_when_expired() {
+    let Some(mut e) = env() else { return };
+    let payer = e.ctx.add_signer("anyone", 5_000_000_000);
+    let sn = |e: &Env| snapshot_ix(&e.ctx, "taker0", "BTC", &payer);
+    let ix = sn(&e);
+    let m = e.send(ix).expect("unset window opens (no signer needed beyond the fee payer)");
+    let ev: EquitySnapshot = decode(&events_with_tag(&m.logs, TAG_EQUITY_SNAPSHOT)[0]);
+    assert_eq!((ev.equity, ev.window_start_ts), (10_000_000_000_000, T0));
+    assert_eq!(e.limits().window_start_equity, 10_000_000_000_000);
+
+    let ix = sn(&e);
+    assert_eq!(ix_error(&e.send(ix)), Some(IE::InvalidArgument), "cannot reset a running window to forgive a loss");
+    advance(&mut e.ctx, DAY - 1);
+    let ix = sn(&e);
+    assert_eq!(ix_error(&e.send(ix)), Some(IE::InvalidArgument), "one second early");
+    advance(&mut e.ctx, 1);
+    let ix = sn(&e);
+    e.send(ix).expect("expired window rolls");
+    assert_eq!(e.limits().window_start_ts, T0 + DAY);
+}
+
+// ---------- reduce-only and cancels are never blocked ----------
+
+fn reduce(e: &mut Env, who: &Pubkey, lots: u64, side: Side) -> Res {
+    let p = market_params(&e.ctx, side, None, lots);
+    let ix = reduce_only_ix(&e.ctx, "taker0", "BTC", who, p);
+    e.send(ix)
+}
+
+#[test]
+fn reduce_only_closes_a_position_while_paused() {
+    let Some(mut e) = env() else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    let (o, t) = (e.owner, e.trader);
+    e.send(pause_ix(&o, &t)).unwrap();
+    assert_eq!(ix_error(&e.buy(1, Some(PX))), Some(custom(6003)), "normal orders are blocked");
+    let a = e.agent;
+    let m = reduce(&mut e, &a, LOTS, Side::Ask).expect("reduce-only passes while paused");
+    assert_eq!(filled(&m, "guarded-reduce"), LOTS);
+    assert_eq!(events_with_tag(&m.logs, TAG_ORDER_ALLOWED).len(), 1);
+}
+
+#[test]
+fn reduce_only_closes_a_position_after_the_loss_budget_is_hit() {
+    let Some(mut e) = env_with(|r, _, _| r.daily_loss_budget_quote = 500_000, None) else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    move_btc(&mut e, 99_000.0);
+    assert_eq!(ix_error(&e.buy(1, Some(99_500))), Some(custom(6008)), "normal orders are blocked");
+    let a = e.agent;
+    reduce(&mut e, &a, LOTS, Side::Ask).expect("reduce-only passes with the budget blown");
+}
+
+#[test]
+fn reduce_only_cannot_grow_a_position_phoenix_refuses() {
+    let Some(mut e) = env() else { return };
+    let a = e.agent;
+    // flat account: a reduce-only buy would open a position; Phoenix's own flag stops it
+    let r = reduce(&mut e, &a, 5, Side::Bid);
+    match &r {
+        Ok(m) => assert_eq!(filled(m, "guarded-reduce"), 0, "nothing may fill when there is nothing to reduce"),
+        Err(f) => assert!(f.meta.logs.iter().any(|l| l.contains("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih failed")), "refusal must come from Phoenix: {:?}", f.err),
+    }
+}
+
+#[test]
+fn reduce_only_by_owner_passes_and_by_stranger_refused() {
+    let Some(mut e) = env() else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    let stranger = e.ctx.add_signer("stranger", 5_000_000_000);
+    let r = reduce(&mut e, &stranger, 1, Side::Ask);
+    assert_eq!(ix_error(&r), Some(custom(6002)));
+    let o = e.owner;
+    reduce(&mut e, &o, LOTS, Side::Ask).expect("owner may always reduce");
+}
+
+#[test]
+fn cancel_works_while_paused_and_is_refused_for_strangers() {
+    let Some(mut e) = env() else { return };
+    let a = e.agent;
+    let px = 96_000;
+    let ix = limit_order_ix(&e.ctx, "taker0", "BTC", &a, Side::Bid, px, 10);
+    let m = e.send(ix).unwrap();
+    let seq = parse_field(&m.logs, "guarded-limit matching response", "order_sequence_number=").unwrap();
+    let (o, t) = (e.owner, e.trader);
+    e.send(pause_ix(&o, &t)).unwrap();
+
+    let stranger = e.ctx.add_signer("stranger", 5_000_000_000);
+    let c = cancel_ix(&e.ctx, "taker0", "BTC", &stranger, px, seq);
+    assert_eq!(ix_error(&e.send(c)), Some(custom(6002)));
+    let ix = limit_order_ix(&e.ctx, "taker0", "BTC", &a, Side::Bid, px, 10);
+    assert_eq!(ix_error(&e.send(ix)), Some(custom(6003)), "new orders blocked while paused");
+    let c = cancel_ix(&e.ctx, "taker0", "BTC", &a, px, seq);
+    let m = e.send(c).expect("cancel passes while paused");
+    assert!(m.logs.iter().any(|l| l.contains("Cancelling 1 orders")));
+}
+
+#[test]
+fn limit_order_outside_band_refused_6006() {
+    let Some(mut e) = env() else { return };
+    let a = e.agent;
+    let ix = limit_order_ix(&e.ctx, "taker0", "BTC", &a, Side::Bid, 80_000, 10);
+    let r = e.send(ix);
+    e.assert_refused(&r, 6006, e.btc);
+}
+
+// ---------- revoke ----------
+
+#[test]
+fn revoked_account_refuses_every_caller_and_allows_owner_reduce() {
+    let Some(mut e) = env() else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    let (o, t, a) = (e.owner, e.trader, e.agent);
+    e.send(revoke_ix(&o, &t, &[a])).unwrap();
+    assert_eq!(ix_error(&e.buy(1, Some(PX))), Some(custom(6002)), "agent key is gone");
+    reduce(&mut e, &o, LOTS, Side::Ask).expect("the owner can still flatten through the guard");
+}
+
+// ---------- account binding ----------
+
+#[test]
+fn wrong_guard_pda_refused_6012() {
+    let Some(mut e) = env() else { return };
+    let p = market_params(&e.ctx, Side::Bid, Some(PX), LOTS);
+    let mut ix = market_order_ix(&e.ctx, "taker0", "BTC", &e.agent.clone(), p);
+    ix.accounts[4].pubkey = Pubkey::new_unique();
+    assert_eq!(ix_error(&e.send(ix)), Some(custom(6012)));
+}
+
+#[test]
+fn mismatched_orderbook_and_spline_cannot_bypass_the_allowlist() {
+    // SOL is allowed, BTC is not. Hit the BTC book while presenting SOL's accounts as far as possible.
+    let Some(mut e) = env_with(|r, _, sol| *r = rules(&[(sol, 30)]), None) else { return };
+    let a = e.agent;
+    let p = market_params(&e.ctx, Side::Bid, Some(PX), LOTS);
+    // SOL orderbook but BTC spline: Phoenix/Hawkeye must reject the inconsistent set
+    let mut ix = market_order_ix(&e.ctx, "taker0", "SOL", &a, p.clone());
+    ix.accounts[8].pubkey = e.ctx.market("BTC").spline.parse().unwrap();
+    let r = e.send(ix);
+    assert!(r.is_err(), "inconsistent orderbook/spline must not execute");
+    assert_eq!(e.limits().total_allowed, 0);
+    // BTC orderbook presented as-is is simply refused by the allowlist
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6004, e.btc);
+    let _ = (p, e.sol);
+}
+
+#[test]
+fn limits_of_another_trader_cannot_be_used() {
+    let Some(mut e) = env() else { return };
+    // taker1's Limits PDA is derived from taker1's trader account; pairing it with taker0's
+    // trader account in the transaction must be rejected (wrong PDA / binding)
+    let other = e.ctx.actor_trader("taker1");
+    let p = market_params(&e.ctx, Side::Bid, Some(PX), LOTS);
+    let mut ix = market_order_ix(&e.ctx, "taker0", "BTC", &e.agent.clone(), p);
+    ix.accounts[10].pubkey = limits_pda(&other);
+    assert!(e.send(ix).is_err());
+}

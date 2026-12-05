@@ -8,8 +8,13 @@
 use crate::errors::GuardError;
 use crate::state::Limits;
 
-/// Marks older than this cannot be used to verify the price band (about 60 s of slots).
-pub const MAX_MARK_AGE_SLOTS: u64 = 150;
+/// Marks older than this cannot be used to verify the price band. Kept below Phoenix's own
+/// stale-mark limit (its margin views fail between 40 and 60 slots in the local fixture) so the
+/// guard's refusal, with its event, comes first.
+pub const MAX_MARK_AGE_SLOTS: u64 = 40;
+
+/// Phoenix error `OracleMarkPriceUnavailable`: its own refusal to price margin on a stale mark.
+pub const PHOENIX_MARK_UNAVAILABLE: u32 = 12_289;
 
 pub struct PreTrade {
     pub asset_id: u64,
@@ -35,39 +40,55 @@ pub fn notional_quote_lots(base_lots: u64, price_ticks: u64, tick_size: u64) -> 
     u64::try_from(n).ok()
 }
 
-/// Checks 2, 3, 4, 6. Check 1 (caller) is done earlier; refusal order follows the spec.
-pub fn pre_trade(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
+/// Stage 1, needs no chain reads: paused (1b), market allowlist (2), size and notional (3).
+pub fn pre_static(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     // 1b. paused
     if l.paused != 0 {
         return Err(GuardError::Paused);
     }
     // 2. market allowlist
     let cap = l.rules().market_cap(i.asset_id).ok_or(GuardError::MarketNotAllowed)?;
-    // 3. size, then notional (owner cap, caller sub-cap)
+    // 3. size, then notional (owner cap, caller sub-cap). Fails closed without a price.
     if i.base_lots > cap {
         return Err(GuardError::OverSizeCap);
     }
-    // 4. price band (needs a price; fails closed)
     let px = i.price_ticks.ok_or(GuardError::OutsidePriceBand)?;
     let notional = notional_quote_lots(i.base_lots, px, i.tick_size).ok_or(GuardError::OverNotional)?;
     if notional > l.max_notional_usd || (i.caller_max_notional > 0 && notional > i.caller_max_notional) {
         return Err(GuardError::OverNotional);
     }
+    Ok(())
+}
+
+/// Stage 2, needs the mark: freshness (6013), then the price band (4). Run before any margin read:
+/// Phoenix refuses margin views on a stale mark with its own error, which would hide ours.
+pub fn pre_mark(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     if i.mark_ticks == 0 || i.slot.saturating_sub(i.mark_slot) > MAX_MARK_AGE_SLOTS {
         return Err(GuardError::MarkPriceStale);
     }
+    let px = i.price_ticks.ok_or(GuardError::OutsidePriceBand)? as u128;
     let mark = i.mark_ticks as u128;
     let allowed = mark * l.price_band_bps as u128 / 10_000;
-    let px = px as u128;
     if px > mark + allowed || px + allowed < mark {
         return Err(GuardError::OutsidePriceBand);
     }
-    // 6. loss budget: current equity must not be below window start minus the budget.
+    Ok(())
+}
+
+/// Stage 3, needs equity: loss budget (6). Weekend (7) and cool-off (8) are inserted after it
+/// in sections 4 and 9.
+pub fn pre_loss(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     if (i.equity as i128) < (l.window_start_equity as i128) - (l.daily_loss_budget_quote as i128) {
         return Err(GuardError::LossBudgetHit);
     }
-    // 7. weekend (section 4) and 8. cool-off (section 9) are inserted here.
     Ok(())
+}
+
+/// All pre-trade stages in spec order (the pipeline runs them separately, with reads between).
+pub fn pre_trade(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
+    pre_static(l, i)?;
+    pre_mark(l, i)?;
+    pre_loss(l, i)
 }
 
 /// Checks 3 (position notional cap) and 5 (leverage), on the position after the order.

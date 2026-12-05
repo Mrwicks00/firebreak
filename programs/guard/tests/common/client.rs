@@ -208,3 +208,139 @@ pub fn setup() -> Option<(SdkLocalnetContext, Pubkey)> {
 pub fn key(p: &Pubkey) -> Key {
     p.to_bytes()
 }
+
+// ---------- order path ----------
+
+use guard::ix::{guarded_cancel, guarded_limit_order, guarded_market_order, snapshot_equity};
+use phoenix_rise::ix::delegate_trader::{DelegateTraderParams, create_delegate_trader_ix};
+use phoenix_rise::ix::types::{SelfTradeBehavior, Side};
+
+/// Hand the trader's Phoenix position authority to the guard PDA (owner signs, on Phoenix).
+pub fn delegate_to_guard(ctx: &mut SdkLocalnetContext, actor: &str) {
+    let trader = ctx.actor_trader(actor);
+    let params = DelegateTraderParams::builder()
+        .trader_wallet(ctx.actor_pubkey(actor))
+        .trader_account(trader)
+        .new_position_authority(guard_pda(&trader))
+        .build()
+        .expect("delegate params");
+    let ix = create_delegate_trader_ix(params).expect("delegate ix");
+    ctx.send_instructions(vec![ix.into()], "payer", "delegate-to-guard");
+}
+
+/// Order-path accounts (layout in `src/phoenix.rs`): the example's market metas with the trader
+/// signer swapped for the guard PDA, and caller / limits / caller PDA inserted before the tail.
+pub fn order_accounts(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, caller: &Pubkey) -> Vec<AccountMeta> {
+    let a = ctx.actor(actor);
+    let market = ctx.market(symbol);
+    let base = super::market_account_metas(ctx, &a, &market);
+    let trader = ctx.actor_trader(actor);
+    let mut m: Vec<AccountMeta> = base[..9].to_vec();
+    m[4] = AccountMeta::new_readonly(guard_pda(&trader), false);
+    m.push(AccountMeta::new_readonly(*caller, true));
+    m.push(AccountMeta::new(limits_pda(&trader), false));
+    m.push(AccountMeta::new_readonly(caller_pda(&trader, caller), false));
+    m.extend_from_slice(&base[9..]);
+    m
+}
+
+pub fn counts(ctx: &SdkLocalnetContext) -> (u8, u8) {
+    (super::global_trader_index_count(ctx), super::active_trader_buffer_count(ctx))
+}
+
+pub fn market_params(ctx: &SdkLocalnetContext, side: Side, price_in_ticks: Option<u64>, lots: u64) -> guarded_market_order::Params {
+    let (g, a) = counts(ctx);
+    guarded_market_order::Params {
+        side,
+        price_in_ticks,
+        num_base_lots: lots,
+        num_quote_lots: None,
+        min_base_lots_to_fill: 0,
+        min_quote_lots_to_fill: 0,
+        self_trade_behavior: SelfTradeBehavior::CancelProvide,
+        match_limit: None,
+        client_order_id: 1,
+        last_valid_slot: None,
+        cancel_existing: false,
+        global_trader_index_count: g,
+        active_trader_buffer_count: a,
+    }
+}
+
+pub fn market_order_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, caller: &Pubkey, p: guarded_market_order::Params) -> Instruction {
+    ixn(order_accounts(ctx, actor, symbol, caller), data(ix::GUARDED_MARKET_ORDER, &p))
+}
+pub fn reduce_only_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, caller: &Pubkey, p: guarded_market_order::Params) -> Instruction {
+    ixn(order_accounts(ctx, actor, symbol, caller), data(ix::GUARDED_REDUCE_ONLY, &p))
+}
+pub fn limit_order_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, caller: &Pubkey, side: Side, price: u64, lots: u64) -> Instruction {
+    let (g, a) = counts(ctx);
+    let p = guarded_limit_order::Params {
+        side,
+        price_in_ticks: price,
+        num_base_lots: lots,
+        self_trade_behavior: SelfTradeBehavior::CancelProvide,
+        match_limit: None,
+        client_order_id: 2,
+        last_valid_slot: None,
+        cancel_existing: false,
+        global_trader_index_count: g,
+        active_trader_buffer_count: a,
+    };
+    ixn(order_accounts(ctx, actor, symbol, caller), data(ix::GUARDED_LIMIT_ORDER, &p))
+}
+pub fn cancel_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, caller: &Pubkey, price: u64, seq: u64) -> Instruction {
+    let (g, a) = counts(ctx);
+    let p = guarded_cancel::Params {
+        node_pointer: 0,
+        price_in_ticks: price,
+        order_sequence_number: seq,
+        global_trader_index_count: g,
+        active_trader_buffer_count: a,
+    };
+    ixn(order_accounts(ctx, actor, symbol, caller), data(ix::GUARDED_CANCEL, &p))
+}
+pub fn snapshot_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, payer: &Pubkey) -> Instruction {
+    let (g, a) = counts(ctx);
+    ixn(
+        order_accounts(ctx, actor, symbol, payer),
+        data(ix::SNAPSHOT_EQUITY, &snapshot_equity::Params { global_trader_index_count: g, active_trader_buffer_count: a }),
+    )
+}
+
+/// Asset id and tick size of a fixture market, read from its orderbook account.
+pub fn market_info(ctx: &SdkLocalnetContext, symbol: &str) -> (u64, u64) {
+    use phoenix_rise::accounts::orderbook::Orderbook;
+    let m = ctx.market(symbol);
+    let pk: Pubkey = m.orderbook.parse().unwrap();
+    let acct = ctx.svm.get_account(&pk).unwrap();
+    let ob = Orderbook::try_from_account_bytes(&acct.data).unwrap();
+    (ob.header().asset_id() as u64, ob.header().tick_size_in_quote_lots_per_base_lot().as_inner())
+}
+
+pub fn parse_field(logs: &[String], needle: &str, key: &str) -> Option<u64> {
+    let l = logs.iter().find(|l| l.contains(needle))?;
+    let rest = &l[l.find(key)? + key.len()..];
+    rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+
+/// Owner withdraws collateral straight from Phoenix (shrinks equity for leverage tests).
+pub fn withdraw_collateral(ctx: &mut SdkLocalnetContext, actor: &str, amount: u64) {
+    use phoenix_rise::ix::withdraw_funds::{WithdrawFundsParams, create_withdraw_funds_ix};
+    let a = ctx.actor(actor);
+    let addr = &ctx.fixture.addresses;
+    let p = WithdrawFundsParams::builder()
+        .trader(ctx.actor_pubkey(actor))
+        .trader_account(ctx.actor_trader(actor))
+        .perp_asset_map(addr.perp_asset_map.parse().unwrap())
+        .global_vault(addr.global_vault.parse().unwrap())
+        .trader_token_account(a.phoenix_token_account.parse().unwrap())
+        .global_trader_index(addr.global_trader_index.iter().map(|s| s.parse().unwrap()).collect())
+        .active_trader_buffer(addr.active_trader_buffer.iter().map(|s| s.parse().unwrap()).collect())
+        .withdraw_queue(addr.withdraw_queue.parse().unwrap())
+        .amount(amount)
+        .build()
+        .expect("withdraw params");
+    let ix = create_withdraw_funds_ix(p).expect("withdraw ix");
+    ctx.send_instructions(vec![ix.into()], "payer", "withdraw-collateral");
+}

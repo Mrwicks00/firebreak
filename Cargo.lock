@@ -1349,6 +1349,7 @@ dependencies = [
  "base64",
  "borsh",
  "borsh-derive",
+ "bytemuck",
  "indexmap 2.14.2",
  "litesvm",
  "phoenix-rise",

@@ -1,0 +1,137 @@
+//! The guarded order pipeline shared by market and limit orders (docs/03 "Checks, in order").
+//!
+//! authorize -> read mark + margin -> roll loss window -> pre-trade checks -> Phoenix CPI ->
+//! post-trade checks (position cap, leverage) -> counters + `OrderAllowed`.
+//! Any refusal logs `OrderRefused` and returns the specific error; the transaction reverts, so a
+//! refused order never reaches the book and a post-trade breach un-does the order it just made.
+
+use pinocchio::program_error::ProgramError;
+use pinocchio::msg;
+
+use crate::auth::{Authorized, authorize};
+use crate::checks::{self, PreTrade};
+use crate::errors::GuardError;
+use crate::events::{self, OrderAllowed, OrderRefused, TAG_ORDER_ALLOWED, TAG_ORDER_REFUSED};
+use crate::phoenix::Ctx;
+use crate::state::Limits;
+use crate::util::*;
+
+/// What the instruction wants to do, already reduced to the fields the checks need.
+pub struct Order {
+    pub side: u8,
+    pub base_lots: u64,
+    pub price_ticks: Option<u64>,
+}
+
+pub fn refuse(limits: &Limits, caller: &[u8; 32], market: u64, err: GuardError, ts: i64) -> ProgramError {
+    events::emit(
+        TAG_ORDER_REFUSED,
+        &OrderRefused { trader: limits.trader_account, caller: *caller, market, code: err.code(), ts },
+    );
+    msg!(err.name());
+    err.into()
+}
+
+/// Load limits and bind them to the trader account in the transaction.
+pub fn load_bound_limits(ctx: &Ctx) -> Result<Limits, ProgramError> {
+    let limits = load_limits(ctx.limits)?;
+    if &limits.trader_account != ctx.trader_account.key() {
+        msg!("guard: limits belong to a different trader account");
+        return Err(ProgramError::InvalidAccountData);
+    }
+    Ok(limits)
+}
+
+/// Authorize the signer, emitting a refusal event if it is not an allowed caller.
+pub fn authorize_or_refuse(
+    ctx: &Ctx,
+    limits: &Limits,
+    market: u64,
+    now: i64,
+    allow_owner: bool,
+) -> Result<Authorized, ProgramError> {
+    match authorize(ctx.caller, ctx.caller_pda, limits, now, allow_owner)? {
+        Ok(a) => Ok(a),
+        Err(e) => Err(refuse(limits, ctx.caller.key(), market, e, now)),
+    }
+}
+
+/// Run a full risk-increasing order. `place` performs the Phoenix CPI.
+pub fn run_guarded(
+    ctx: &Ctx,
+    order: &Order,
+    place: impl FnOnce(&Ctx) -> Result<(), ProgramError>,
+) -> Result<(), ProgramError> {
+    let mut limits = load_bound_limits(ctx)?;
+    let (now, slot) = clock()?;
+    let (asset_id, tick_size) = ctx.market_info()?;
+    let auth = authorize_or_refuse(ctx, &limits, asset_id, now, false)?;
+    let caller = auth.caller_key;
+    let refuse_with = |l: &Limits, e: GuardError| refuse(l, &caller, asset_id, e, now);
+
+    // Stage 1: nothing read from the chain yet.
+    let mut pre = PreTrade {
+        asset_id,
+        base_lots: order.base_lots,
+        price_ticks: order.price_ticks,
+        tick_size,
+        mark_ticks: 0,
+        mark_slot: 0,
+        slot,
+        equity: 0,
+        caller_max_notional: auth.caller_max_notional,
+    };
+    if let Err(e) = checks::pre_static(&limits, &pre) {
+        return Err(refuse_with(&limits, e));
+    }
+
+    // Stage 2: mark freshness and band, before any margin read (Phoenix rejects margin views on
+    // a stale mark with its own error, which would hide ours).
+    let bbo = ctx.view_bbo()?;
+    pre.mark_ticks = bbo.mark_price_ticks;
+    pre.mark_slot = bbo.mark_price_last_updated_slot;
+    if let Err(e) = checks::pre_mark(&limits, &pre) {
+        return Err(refuse_with(&limits, e));
+    }
+
+    // Stage 3: equity. The loss window opens at the first guarded order and rolls only when it
+    // has run its course.
+    let before = ctx.view_margin().map_err(|e| {
+        if e == ProgramError::Custom(checks::PHOENIX_MARK_UNAVAILABLE) {
+            refuse_with(&limits, GuardError::MarkPriceStale)
+        } else {
+            e
+        }
+    })?;
+    pre.equity = before.effective_collateral_quote_lots;
+    if checks::window_expired(&limits, now) {
+        checks::roll_window(&mut limits, now, pre.equity);
+    }
+    if let Err(e) = checks::pre_loss(&limits, &pre) {
+        return Err(refuse_with(&limits, e));
+    }
+
+    place(ctx)?;
+
+    let after = ctx.view_margin()?;
+    let position = ctx.view_asset(asset_id as u32)?;
+    if let Err(e) = checks::post_trade(&limits, position.position_value_quote_lots, after.effective_collateral_quote_lots) {
+        return Err(refuse_with(&limits, e));
+    }
+
+    limits.total_allowed = limits.total_allowed.saturating_add(1);
+    save_limits(ctx.limits, &limits)?;
+    events::emit(
+        TAG_ORDER_ALLOWED,
+        &OrderAllowed {
+            trader: limits.trader_account,
+            caller,
+            market: asset_id,
+            side: order.side,
+            base_lots: order.base_lots,
+            price: order.price_ticks.unwrap_or(0),
+            ts: now,
+        },
+    );
+    Ok(())
+}

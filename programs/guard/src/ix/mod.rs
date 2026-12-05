@@ -2,12 +2,17 @@
 
 pub mod apply_pending;
 pub mod cancel_pending;
+pub mod guarded_cancel;
+pub mod guarded_limit_order;
+pub mod guarded_market_order;
+pub mod guarded_reduce_only;
 pub mod init_limits;
 pub mod pause;
 pub mod queue_loosen;
 pub mod register_caller;
 pub mod remove_caller;
 pub mod revoke;
+pub mod snapshot_equity;
 pub mod tighten_limits;
 pub mod unpause;
 
