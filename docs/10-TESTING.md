@@ -1,0 +1,49 @@
+# 10 — Testing
+
+## Gate result (2026-12-05, passed)
+Run on the owner's machine: Solana CLI 4.4.2, `rise-public@eee611d` + `phoenix-guard-gate.patch`, LiteSVM with Phoenix mainnet binaries.
+- `guard_pda_places_order_and_enforces_cap ... ok`
+- Guard (`Hguafk…`, example program id) logged `guard: allowed, placing Phoenix market order as position authority`; Phoenix Eternal logged `Place Market Order` / `Successfully added position to selected trader`; response `quote_in=241284420 base_out=24` (24 base lots filled via PDA-signed CPI).
+- Over-cap order failed with exactly `InstructionError(1, Custom(6001))`.
+- Weak spot (fixed in section 1): pre-delegation check now asserts `InstructionError(1, IncorrectAuthority)` and that the failing program is Phoenix (`... failed: Incorrect authority provided`).
+- Limits: LiteSVM with repo fixtures, not live mainnet state; happy path only.
+
+## Test plan (LiteSVM, every check pass + refuse)
+1. Pre-delegation rejection with exact Phoenix error.
+2. Limit order + cancel via guard PDA.
+3. Each error 6001–6012, 7001–7002, 8001.
+4. Reduce-only always passes (paused, weekend, cool-off, loss budget hit).
+5. Loosen queued → refused before `ready_ts` → applied after (clock warp).
+6. Loss window: equity drop past budget → 6008; window roll resets.
+7. Weekend: warp to Saturday → 6009 on stock market, allowed on crypto.
+8. Copy: leader order → follower guarded order sized correctly; max loss → 7001.
+9. Operator: one operator key, two customers with different limits.
+10. Builder fee path present and unchanged.
+11. Escape hatch: keeper withdraw to home wallet only.
+12. Compute: worst-case tx under 1.4M CU.
+
+## Off-chain tests
+Copy engine sizing, reconciler drift fix, retry/backoff, event decoding, leaderboard stats on recorded fills.
+
+## Verify-it-yourself script (`scripts/verify/run.sh`)
+Builds the program, fetches Phoenix binaries once (RPC URL env), runs the proof sequence, prints each step with the log line that proves it. No keys, no money.
+
+## No-money setup (default path)
+The owner has no mainnet funds, so everything is built, tested and demoed without them.
+1. **LiteSVM** (`phoenix-rise-litesvm-test`) for every program test: Phoenix mainnet binaries, fake funds, clock warp for weekend/loosen-delay tests.
+2. **Surfpool local mainnet fork** for the live app and the demo video: `surfpool start` forking mainnet (Helius RPC), deploy the Firebreak program locally, airdrop SOL, mint/override fake USDC balances, use real Phoenix market accounts. Point the app, copy engine, sample agent and danger monitor at the local RPC.
+   - Verify early: Phoenix trader registration works on the fork without an invite (invite is an off-chain API step; on a fork, create the trader account via the on-chain ix or clone an existing trader account).
+   - Leader trades for the copy demo: a second local wallet trades on the forked market, or replay recorded mainnet fills.
+3. **Devnet (optional):** check whether Phoenix's SDK constant `phDEVv4w6BcfkLrLNeXr8HhhgQxnxziVGXpGPcaadMf` is a live devnet deployment; Squads v4 and Swig both run on devnet for escape-hatch tests.
+4. **Submission wording:** "runs on a local mainnet fork with Phoenix's real programs and markets; reproduce in ~10 minutes with scripts/verify/run.sh". Mainnet txs are optional.
+
+## Mainnet smoke (optional, only if the owner funds it)
+Phoenix invite → activate trader with guard as position authority → deposit ~$50 → allowed order → refused oversized order → weekend refusal (if weekend) → revoke → withdraw. Record Solscan links for the submission.
+
+## Section 1 results (2026-12-05, LiteSVM, rise-public@eee611d + `phoenix-guard-gate.patch`)
+Four tests in `guard_gate.rs`, all passing:
+- `guard_pda_places_order_and_enforces_cap`: market order via PDA; over-cap = `Custom(6001)`; pre-delegation = Phoenix `IncorrectAuthority`.
+- `guard_pda_places_and_cancels_limit_order`: limit order via PDA (cap enforced, 6001); cancel via PDA logs `Cancelling 1 orders`; a second cancel logs `cancel requested for cold trader; operation is a no-op` (proves the first removed it). Note: cancelling a missing order is a no-op, not an error.
+- `mark_price_readable_in_cpi_and_tracks_oracle`: **mark price source = Hawkeye `ViewBbo` via CPI return data** (`mark_price_ticks`, `index_price_ticks`, both with last-updated slots, plus best bid/ask). Read 100000 ticks for a $100k fixture; after an oracle+book move to $101k the mark read 100988 (a composite, not the raw oracle) and the slot advanced 200 -> 210. Hawkeye costs ~5.5k CU. Use `mark_price_last_updated_slot` for staleness checks.
+- `full_guard_path_band_and_compute`: size check + mark band + `ViewMargin` + market order + `ViewMargin`. Band refusal is `Custom(6003)` at a price far from mark; in-band executes. **Compute: 211,808 CU for the whole transaction** (limit 1,400,000). Plain guarded market order: ~108k CU; guarded cancel ~140k CU (includes unoptimised `msg!`/`format!` in the prototype).
+Run: see `RUN-gate-test.md`.

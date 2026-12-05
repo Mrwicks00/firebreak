@@ -1,0 +1,74 @@
+# Tasks (in order; each ends with passing tests)
+
+## 0. Gate (done)
+- [x] PDA as Phoenix position authority places a market order by CPI; over-cap refused (6001). See `docs/10-TESTING.md`.
+
+## 0.5 No-money environment (see docs/10-TESTING.md)
+- [ ] Surfpool installed; local mainnet fork running on Helius RPC.
+- [ ] Firebreak program deploys to the fork; fake USDC funding script.
+- [ ] Phoenix trader account creatable on the fork (no invite) — verify first.
+- [ ] Optional: confirm whether Phoenix devnet program `phDEVv4w6…` is live.
+
+## 1. Harden the gate
+- [x] Assert Phoenix's exact error before delegation (`IncorrectAuthority`, logged by Phoenix itself).
+- [x] Limit order place + cancel through the guard PDA (cancel proven by Phoenix "Cancelling 1 orders", then re-cancel is a no-op).
+- [x] Find and test the mark-price source inside a CPI (open question 1): Hawkeye `ViewBbo` return data.
+- [x] Measure compute for check + Hawkeye read + CPI: 211,808 CU full path (see docs/10-TESTING.md).
+
+## 2. Project scaffold
+- [ ] New repo; `programs/guard` (Pinocchio, `phoenix-rise` cpi), LiteSVM test harness copied from Rise example (declare source).
+- [ ] `seeds.rs`, `errors.rs` (codes from spec), `events.rs`, `state.rs`.
+- [ ] CI script: build SBF + run tests with cached Phoenix binaries.
+
+## 3. Guard core (single owner)
+- [ ] `init_limits`, `tighten_limits`, `queue_loosen`, `apply_pending`.
+- [ ] `register_caller` / `remove_caller` with sub-caps and expiry.
+- [ ] `guarded_market_order`, `guarded_limit_order`, `guarded_cancel`, `guarded_reduce_only`.
+- [ ] Checks: caller, paused, market allowlist, size, notional, price band, leverage, loss budget.
+- [ ] `snapshot_equity` + rolling loss window.
+- [ ] `pause`, `unpause` (delayed), `revoke`.
+- [ ] Events for every allowed/refused order.
+- [ ] Tests for every code + reduce-only always passes.
+
+## 4. Weekend mode
+- [ ] Market classification map (stock/ETF vs crypto).
+- [ ] Closed-session detection (on-chain flag or schedule fallback).
+- [ ] Modes 1 (block) and 2 (reduced caps); tests with clock warp.
+
+## 5. Copy trading (on-chain)
+- [ ] `follow` / `unfollow`, CopyLink with size ratio, max loss, start equity.
+- [ ] Max-loss check (7001) on copy-engine caller orders.
+
+## 6. Operator mode
+- [ ] `register_operator` with builder code + fee.
+- [ ] Builder fee passthrough on guarded orders (Flight accounts).
+- [ ] One operator key across multiple customer accounts, each with own limits (test with two customers).
+
+## 7. Off-chain services
+- [ ] Indexer: Phoenix fills + guard events → Postgres.
+- [ ] Copy engine: fill → sized guarded orders, retries, reconciler.
+- [ ] Leaderboard API: stats, ranking rules, PDA → wallet mapping.
+- [ ] Sample agent that explains each order/refusal.
+
+## 8. Escape hatch
+- [ ] Choose Squads v4 or Swig (policy can pin withdraw destination).
+- [ ] Smart-account owner setup flow; home wallet registration (delayed change).
+- [ ] Danger monitor: authority changes, Squads threshold/time_lock, durable nonces, admin param toggles, halts, insurance outflow.
+- [ ] Keeper: pause → optional reduce-only close → withdraw to home wallet.
+- [ ] Local-fork demo: simulated venue admin change → exit next slot; tests incl. 8001.
+
+## 9. Optional modules
+- [ ] Cool-off mode after liquidation / loss budget (+ smart-account owner blocks direct trades).
+- [ ] Pyth cross-check for closed-session stock entries.
+- [ ] World event-risk mode (read World markets; tighten leverage before events).
+- [ ] Venue adapter trait (Velocity next).
+
+## 10. App
+- [ ] Discover, leader profile, follow flow (max loss slider), my account (feed, pending loosenings, stop all, revoke), operator console, agent page, escape-hatch page, verify page.
+
+## 11. Proof and ship
+- [ ] `scripts/verify/run.sh` (local mainnet clone, no keys/money).
+- [ ] Full demo on the local mainnet fork (record video there).
+- [ ] Optional: mainnet smoke only if the owner funds it.
+- [x] Name: Firebreak (check domain, X handle, GitHub)
+- [ ] README, demo video, submission text.

@@ -1,0 +1,836 @@
+diff --git a/programs/example-program/src/guarded.rs b/programs/example-program/src/guarded.rs
+new file mode 100644
+index 0000000..e2f8e75
+--- /dev/null
++++ b/programs/example-program/src/guarded.rs
+@@ -0,0 +1,331 @@
++//! Gate test for the Phoenix limits guard: a program-derived address holds the
++//! trader's Phoenix position authority and places a market order by CPI,
++//! refusing orders above a size cap before they reach Phoenix.
++
++use phoenix_rise::ix;
++use pinocchio::account_info::AccountInfo;
++use pinocchio::cpi::{get_return_data, slice_invoke};
++use pinocchio::instruction::{AccountMeta, Instruction, Signer};
++use pinocchio::program_error::ProgramError;
++use pinocchio::pubkey::find_program_address;
++use pinocchio::{ProgramResult, msg, seeds};
++
++use crate::common::{dynamic_tail, log_matching_response};
++use crate::cpi::{MAX_CPI_ACCOUNTS, check_program_id};
++use crate::params::{GuardedFullParams, MarkProbeParams, GuardedCancelParams, GuardedLimitOrderParams, GuardedMarketOrderParams};
++use phoenix_rise::ix::types::{CancelId, FifoOrderId};
++
++pub const GUARD_SEED: &[u8] = b"guard";
++
++/// Custom error: order exceeds the guard's size cap.
++pub const ERR_OVER_SIZE_CAP: u32 = 6001;
++
++pub(crate) fn process(accounts: &[AccountInfo], params: &GuardedMarketOrderParams) -> ProgramResult {
++    const FIXED: usize = 9;
++    let order = &params.order;
++    let (global_trader_index, active_trader_buffer) = dynamic_tail(
++        accounts,
++        FIXED,
++        order.global_trader_index_count as usize,
++        order.active_trader_buffer_count as usize,
++    )?;
++    let phoenix_program = &accounts[0];
++    let hawkeye_program = &accounts[1];
++    let log_authority = &accounts[2];
++    let global_config = &accounts[3];
++    let guard = &accounts[4];
++    let trader_account = &accounts[5];
++    let perp_asset_map = &accounts[6];
++    let orderbook = &accounts[7];
++    let spline_collection = &accounts[8];
++
++    check_program_id(phoenix_program, &ix::PHOENIX_PROGRAM_ID, "Phoenix")?;
++    check_program_id(hawkeye_program, &ix::HAWKEYE_PROGRAM_ID, "Hawkeye")?;
++
++    let (expected_guard, bump) =
++        find_program_address(&[GUARD_SEED, trader_account.key()], &crate::ID);
++    if &expected_guard != guard.key() {
++        msg!("guard: account is not this trader's guard PDA");
++        return Err(ProgramError::InvalidSeeds);
++    }
++
++    if order.num_base_lots > params.max_base_lots {
++        msg!("guard: refused, order exceeds size cap");
++        return Err(ProgramError::Custom(ERR_OVER_SIZE_CAP));
++    }
++
++    msg!("guard: allowed, placing Phoenix market order as position authority");
++    let place = ix::cpi::phoenix::PlaceMarketOrder {
++        phoenix_program,
++        log_authority,
++        global_config,
++        trader: guard,
++        trader_account,
++        perp_asset_map,
++        global_trader_index,
++        active_trader_buffer,
++        orderbook,
++        spline_collection,
++    };
++    let bump = [bump];
++    let signer_seeds = seeds!(GUARD_SEED, trader_account.key(), &bump);
++    let mut scratch = ix::cpi::CpiScratch::<
++        { MAX_CPI_ACCOUNTS },
++        { ix::cpi::phoenix::PlaceMarketOrder::MAX_DATA_LEN },
++    >::new(phoenix_program);
++    place.invoke_signed(
++        ix::cpi::phoenix::PlaceMarketOrderArgs {
++            side: order.side,
++            price_in_ticks: order.price_in_ticks,
++            num_base_lots: order.num_base_lots,
++            num_quote_lots: order.num_quote_lots,
++            min_base_lots_to_fill: order.min_base_lots_to_fill,
++            min_quote_lots_to_fill: order.min_quote_lots_to_fill,
++            self_trade_behavior: order.self_trade_behavior,
++            match_limit: order.match_limit,
++            client_order_id: order.client_order_id,
++            last_valid_slot: order.last_valid_slot,
++            order_flags: order.order_flags,
++            cancel_existing: order.cancel_existing,
++        },
++        &[Signer::from(&signer_seeds)],
++        &mut scratch,
++    )?;
++    log_matching_response("guarded-market", phoenix_program.key());
++    Ok(())
++}
++
++/// Shared account layout: [phoenix, hawkeye, log_authority, global_config, guard,
++/// trader_account, perp_asset_map, orderbook, spline_collection, tail...].
++struct Layout<'a> {
++    phoenix_program: &'a AccountInfo,
++    log_authority: &'a AccountInfo,
++    global_config: &'a AccountInfo,
++    guard: &'a AccountInfo,
++    trader_account: &'a AccountInfo,
++    perp_asset_map: &'a AccountInfo,
++    orderbook: &'a AccountInfo,
++    spline_collection: &'a AccountInfo,
++    global_trader_index: &'a [AccountInfo],
++    active_trader_buffer: &'a [AccountInfo],
++    bump: u8,
++}
++
++fn load<'a>(accounts: &'a [AccountInfo], gti: u8, atb: u8) -> Result<Layout<'a>, ProgramError> {
++    let (global_trader_index, active_trader_buffer) =
++        dynamic_tail(accounts, 9, gti as usize, atb as usize)?;
++    check_program_id(&accounts[0], &ix::PHOENIX_PROGRAM_ID, "Phoenix")?;
++    check_program_id(&accounts[1], &ix::HAWKEYE_PROGRAM_ID, "Hawkeye")?;
++    let (expected, bump) = find_program_address(&[GUARD_SEED, accounts[5].key()], &crate::ID);
++    if &expected != accounts[4].key() {
++        msg!("guard: account is not this trader's guard PDA");
++        return Err(ProgramError::InvalidSeeds);
++    }
++    Ok(Layout {
++        phoenix_program: &accounts[0],
++        log_authority: &accounts[2],
++        global_config: &accounts[3],
++        guard: &accounts[4],
++        trader_account: &accounts[5],
++        perp_asset_map: &accounts[6],
++        orderbook: &accounts[7],
++        spline_collection: &accounts[8],
++        global_trader_index,
++        active_trader_buffer,
++        bump,
++    })
++}
++
++pub(crate) fn process_limit(
++    accounts: &[AccountInfo],
++    params: &GuardedLimitOrderParams,
++) -> ProgramResult {
++    let o = &params.order;
++    let l = load(accounts, o.global_trader_index_count, o.active_trader_buffer_count)?;
++    if o.num_base_lots > params.max_base_lots {
++        msg!("guard: refused, order exceeds size cap");
++        return Err(ProgramError::Custom(ERR_OVER_SIZE_CAP));
++    }
++    msg!("guard: allowed, placing Phoenix limit order as position authority");
++    let place = ix::cpi::phoenix::PlaceLimitOrder {
++        phoenix_program: l.phoenix_program,
++        log_authority: l.log_authority,
++        global_config: l.global_config,
++        trader: l.guard,
++        trader_account: l.trader_account,
++        perp_asset_map: l.perp_asset_map,
++        global_trader_index: l.global_trader_index,
++        active_trader_buffer: l.active_trader_buffer,
++        orderbook: l.orderbook,
++        spline_collection: l.spline_collection,
++    };
++    let bump = [l.bump];
++    let signer_seeds = seeds!(GUARD_SEED, l.trader_account.key(), &bump);
++    let mut scratch = ix::cpi::CpiScratch::<
++        { MAX_CPI_ACCOUNTS },
++        { ix::cpi::phoenix::PlaceLimitOrder::MAX_DATA_LEN },
++    >::new(l.phoenix_program);
++    place.invoke_signed(
++        ix::cpi::phoenix::PlaceLimitOrderArgs {
++            side: o.side,
++            price_in_ticks: o.price_in_ticks,
++            num_base_lots: o.num_base_lots,
++            self_trade_behavior: o.self_trade_behavior,
++            match_limit: o.match_limit,
++            client_order_id: o.client_order_id,
++            last_valid_slot: o.last_valid_slot,
++            order_flags: o.order_flags,
++            cancel_existing: o.cancel_existing,
++        },
++        &[Signer::from(&signer_seeds)],
++        &mut scratch,
++    )?;
++    log_matching_response("guarded-limit", l.phoenix_program.key());
++    Ok(())
++}
++
++pub(crate) fn process_cancel(
++    accounts: &[AccountInfo],
++    params: &GuardedCancelParams,
++) -> ProgramResult {
++    let c = &params.cancel;
++    let l = load(accounts, c.global_trader_index_count, c.active_trader_buffer_count)?;
++    msg!("guard: allowed, cancelling Phoenix order as position authority");
++    let cancel = ix::cpi::phoenix::CancelOrdersById {
++        phoenix_program: l.phoenix_program,
++        log_authority: l.log_authority,
++        global_config: l.global_config,
++        trader: l.guard,
++        trader_account: l.trader_account,
++        perp_asset_map: l.perp_asset_map,
++        global_trader_index: l.global_trader_index,
++        active_trader_buffer: l.active_trader_buffer,
++        orderbook: l.orderbook,
++        spline_collection: l.spline_collection,
++    };
++    let order_id = CancelId {
++        node_pointer: c.node_pointer,
++        order_id: FifoOrderId {
++            price_in_ticks: c.price_in_ticks,
++            order_sequence_number: c.order_sequence_number,
++        },
++    };
++    let bump = [l.bump];
++    let signer_seeds = seeds!(GUARD_SEED, l.trader_account.key(), &bump);
++    let mut scratch = ix::cpi::CpiScratch::<
++        { MAX_CPI_ACCOUNTS },
++        { ix::cpi::phoenix::CancelOrdersById::MAX_DATA_LEN },
++    >::new(l.phoenix_program);
++    cancel.invoke_signed(
++        ix::cpi::phoenix::CancelOrdersByIdArgs { order_ids: &[order_id] },
++        &[Signer::from(&signer_seeds)],
++        &mut scratch,
++    )
++}
++
++/// Error: order price outside the band around Phoenix's mark price.
++pub const ERR_OUTSIDE_PRICE_BAND: u32 = 6003;
++
++/// Read mark/index price and last-updated slots through Hawkeye `ViewBbo`
++/// (CPI return data). This is the on-chain mark-price source for the guard.
++fn view_bbo(accounts: &[AccountInfo], l: &Layout) -> Result<ix::hawkeye::ViewBboReturn, ProgramError> {
++    let hawkeye = &accounts[1];
++    // Phoenix, global_config, gti.., atb.., perp_asset_map, orderbook, spline_collection
++    let mut infos: Vec<&AccountInfo> = Vec::with_capacity(8 + l.global_trader_index.len() + l.active_trader_buffer.len());
++    infos.push(l.phoenix_program);
++    infos.push(l.global_config);
++    infos.extend(l.global_trader_index.iter());
++    infos.extend(l.active_trader_buffer.iter());
++    infos.push(l.perp_asset_map);
++    infos.push(l.orderbook);
++    infos.push(l.spline_collection);
++    let metas: Vec<AccountMeta> = infos.iter().map(|a| AccountMeta::readonly(a.key())).collect();
++    let data = ix::HawkeyeInstruction::ViewBbo.discriminant();
++    let instruction = Instruction { program_id: hawkeye.key(), accounts: &metas, data: &data };
++    slice_invoke(&instruction, &infos)?;
++    let rd = get_return_data().ok_or(ProgramError::InvalidAccountData)?;
++    if rd.program_id() != &ix::HAWKEYE_PROGRAM_ID.to_bytes() {
++        return Err(ProgramError::InvalidAccountData);
++    }
++    ix::hawkeye::decode_hawkeye_return::<ix::hawkeye::ViewBboReturn>(rd.as_slice(), "view_bbo")
++        .map_err(|_| ProgramError::InvalidAccountData)
++}
++
++fn view_margin(accounts: &[AccountInfo], l: &Layout) -> Result<ix::hawkeye::ViewMarginReturn, ProgramError> {
++    let view = ix::cpi::hawkeye::ViewMargin {
++        hawkeye_program: &accounts[1],
++        phoenix_program: l.phoenix_program,
++        global_config: l.global_config,
++        global_trader_index: l.global_trader_index,
++        active_trader_buffer: l.active_trader_buffer,
++        perp_asset_map: l.perp_asset_map,
++        trader: l.trader_account,
++    };
++    let mut scratch = ix::cpi::CpiScratch::<{ MAX_CPI_ACCOUNTS }, { ix::cpi::hawkeye::ViewMargin::DATA_LEN }>::new(&accounts[1]);
++    view.invoke_and_decode(&mut scratch)
++}
++
++/// Diagnostic: log mark price, index price and staleness as seen inside a CPI.
++pub(crate) fn process_mark_probe(accounts: &[AccountInfo], p: &MarkProbeParams) -> ProgramResult {
++    let l = load(accounts, p.global_trader_index_count, p.active_trader_buffer_count)?;
++    let bbo = view_bbo(accounts, &l)?;
++    msg!(&format!(
++        "probe: mark_ticks={} index_ticks={} mark_slot={} index_slot={} bid={:?} ask={:?}",
++        bbo.mark_price_ticks, bbo.index_price_ticks, bbo.mark_price_last_updated_slot,
++        bbo.index_price_last_updated_slot, bbo.best_bid_ticks(), bbo.best_ask_ticks()
++    ));
++    Ok(())
++}
++
++/// Worst-case path for compute measurement: size check, mark-price band check,
++/// margin read, Phoenix market order CPI, margin read again (loss/leverage).
++pub(crate) fn process_full(accounts: &[AccountInfo], p: &GuardedFullParams) -> ProgramResult {
++    let o = &p.order;
++    let l = load(accounts, o.global_trader_index_count, o.active_trader_buffer_count)?;
++    if o.num_base_lots > p.max_base_lots {
++        return Err(ProgramError::Custom(ERR_OVER_SIZE_CAP));
++    }
++    let bbo = view_bbo(accounts, &l)?;
++    if let Some(px) = o.price_in_ticks {
++        let mark = bbo.mark_price_ticks as u128;
++        let band = mark * p.band_bps as u128 / 10_000;
++        let px = px as u128;
++        if px > mark + band || px + band < mark {
++            msg!("guard: refused, price outside band around mark");
++            return Err(ProgramError::Custom(ERR_OUTSIDE_PRICE_BAND));
++        }
++    }
++    let before = view_margin(accounts, &l)?;
++    let place = ix::cpi::phoenix::PlaceMarketOrder {
++        phoenix_program: l.phoenix_program,
++        log_authority: l.log_authority,
++        global_config: l.global_config,
++        trader: l.guard,
++        trader_account: l.trader_account,
++        perp_asset_map: l.perp_asset_map,
++        global_trader_index: l.global_trader_index,
++        active_trader_buffer: l.active_trader_buffer,
++        orderbook: l.orderbook,
++        spline_collection: l.spline_collection,
++    };
++    let bump = [l.bump];
++    let signer_seeds = seeds!(GUARD_SEED, l.trader_account.key(), &bump);
++    let mut scratch = ix::cpi::CpiScratch::<{ MAX_CPI_ACCOUNTS }, { ix::cpi::phoenix::PlaceMarketOrder::MAX_DATA_LEN }>::new(l.phoenix_program);
++    place.invoke_signed(
++        ix::cpi::phoenix::PlaceMarketOrderArgs {
++            side: o.side, price_in_ticks: o.price_in_ticks, num_base_lots: o.num_base_lots,
++            num_quote_lots: o.num_quote_lots, min_base_lots_to_fill: o.min_base_lots_to_fill,
++            min_quote_lots_to_fill: o.min_quote_lots_to_fill, self_trade_behavior: o.self_trade_behavior,
++            match_limit: o.match_limit, client_order_id: o.client_order_id,
++            last_valid_slot: o.last_valid_slot, order_flags: o.order_flags, cancel_existing: o.cancel_existing,
++        },
++        &[Signer::from(&signer_seeds)],
++        &mut scratch,
++    )?;
++    let after = view_margin(accounts, &l)?;
++    msg!(&format!(
++        "full: collateral_before={} after={} positions_after={}",
++        before.collateral_quote_lots, after.collateral_quote_lots, after.position_count
++    ));
++    Ok(())
++}
+diff --git a/programs/example-program/src/lib.rs b/programs/example-program/src/lib.rs
+index b34b5ca..7d3838a 100644
+--- a/programs/example-program/src/lib.rs
++++ b/programs/example-program/src/lib.rs
+@@ -5,6 +5,7 @@ mod close_subaccount_position_and_sweep;
+ mod common;
+ mod cpi;
+ mod deposit_ember_then_phoenix;
++mod guarded;
+ mod market;
+ mod params;
+ mod place_limit_order;
+@@ -17,7 +18,7 @@ mod withdraw_phoenix_then_ember;
+ use borsh::BorshDeserialize;
+ pub use params::{
+     CancelLimitOrderParams, CancelStopLossCpiParams, ClaimEscrowParams,
+-    DepositEmberThenPhoenixParams, LimitOrderCpiParams, MarketOrderCpiParams,
++    DepositEmberThenPhoenixParams, GuardedCancelParams, GuardedFullParams, GuardedLimitOrderParams, MarkProbeParams, GuardedMarketOrderParams, LimitOrderCpiParams, MarketOrderCpiParams,
+     MarketOrderWithoutArenas, StopLossCpiParams, SubaccountCloseAndSweepParams,
+     SubaccountOpenAndTradeParams, WithdrawPhoenixThenEmberParams,
+ };
+@@ -44,6 +45,11 @@ enum ExampleInstruction {
+     CloseSubaccountPositionAndSweep,
+     WithdrawPhoenixThenEmber,
+     ShowOrderbookBbo,
++    GuardedMarketOrder,
++    GuardedLimitOrder,
++    GuardedCancel,
++    GuardedFull,
++    MarkProbe,
+ }
+ 
+ impl ExampleInstruction {
+@@ -79,6 +85,21 @@ impl ExampleInstruction {
+         if tag == compute_discriminant("global:withdraw_phoenix_then_ember") {
+             return Some(Self::WithdrawPhoenixThenEmber);
+         }
++        if tag == compute_discriminant("global:guarded_market_order") {
++            return Some(Self::GuardedMarketOrder);
++        }
++        if tag == compute_discriminant("global:guarded_limit_order") {
++            return Some(Self::GuardedLimitOrder);
++        }
++        if tag == compute_discriminant("global:guarded_cancel") {
++            return Some(Self::GuardedCancel);
++        }
++        if tag == compute_discriminant("global:guarded_full") {
++            return Some(Self::GuardedFull);
++        }
++        if tag == compute_discriminant("global:mark_probe") {
++            return Some(Self::MarkProbe);
++        }
+         if tag == compute_discriminant("global:show_orderbook_bbo") {
+             return Some(Self::ShowOrderbookBbo);
+         }
+@@ -178,6 +199,35 @@ pub fn process_instruction(
+             close_subaccount_position_and_sweep::process(accounts, &params)
+         }
+         ExampleInstruction::ShowOrderbookBbo => show_orderbook_bbo::process(accounts),
++        ExampleInstruction::GuardedMarketOrder => {
++            let params = parse_params::<GuardedMarketOrderParams>(
++                data,
++                "guard: invalid guarded market order params",
++            )?;
++            guarded::process(accounts, &params)
++        }
++        ExampleInstruction::GuardedLimitOrder => {
++            let params = parse_params::<GuardedLimitOrderParams>(
++                data,
++                "guard: invalid guarded limit order params",
++            )?;
++            guarded::process_limit(accounts, &params)
++        }
++        ExampleInstruction::GuardedFull => {
++            let params = parse_params::<GuardedFullParams>(data, "guard: invalid full params")?;
++            guarded::process_full(accounts, &params)
++        }
++        ExampleInstruction::MarkProbe => {
++            let params = parse_params::<MarkProbeParams>(data, "guard: invalid probe params")?;
++            guarded::process_mark_probe(accounts, &params)
++        }
++        ExampleInstruction::GuardedCancel => {
++            let params = parse_params::<GuardedCancelParams>(
++                data,
++                "guard: invalid guarded cancel params",
++            )?;
++            guarded::process_cancel(accounts, &params)
++        }
+     }
+ }
+ 
+diff --git a/programs/example-program/src/params.rs b/programs/example-program/src/params.rs
+index dc70a10..20c5e28 100644
+--- a/programs/example-program/src/params.rs
++++ b/programs/example-program/src/params.rs
+@@ -134,3 +134,34 @@ impl From<&MarketOrderWithoutArenas> for cpi::phoenix::PlaceMarketOrderArgs {
+         }
+     }
+ }
++
++#[derive(Debug, Clone, BorshDeserialize, BorshSerialize)]
++pub struct GuardedMarketOrderParams {
++    pub order: MarketOrderCpiParams,
++    pub max_base_lots: u64,
++}
++
++#[derive(Debug, Clone, BorshDeserialize, BorshSerialize)]
++pub struct GuardedLimitOrderParams {
++    pub order: LimitOrderCpiParams,
++    pub max_base_lots: u64,
++}
++
++#[derive(Debug, Clone, BorshDeserialize, BorshSerialize)]
++pub struct GuardedCancelParams {
++    pub cancel: CancelLimitOrderParams,
++}
++
++#[derive(Debug, Clone, BorshDeserialize, BorshSerialize)]
++pub struct GuardedFullParams {
++    pub order: MarketOrderCpiParams,
++    pub max_base_lots: u64,
++    /// Allowed distance of the order's limit price from mark, in bps.
++    pub band_bps: u64,
++}
++
++#[derive(Debug, Clone, BorshDeserialize, BorshSerialize)]
++pub struct MarkProbeParams {
++    pub global_trader_index_count: u8,
++    pub active_trader_buffer_count: u8,
++}
+diff --git a/programs/example-program/tests/guard_gate.rs b/programs/example-program/tests/guard_gate.rs
+new file mode 100644
+index 0000000..daa5128
+--- /dev/null
++++ b/programs/example-program/tests/guard_gate.rs
+@@ -0,0 +1,363 @@
++//! Gate test for the Phoenix limits guard.
++//! Proves: (1) a program PDA can hold a trader's Phoenix position authority and
++//! place a market order by CPI; (2) the guard refuses an order over its size cap
++//! before Phoenix sees it; (3) a guard that was never delegated is rejected by Phoenix.
++
++pub mod common;
++
++use borsh::to_vec;
++use common::{
++    BTC_BASE_LOTS, LIMIT_BASE_LOTS, cancel_limit_ix, matching_order_id, place_limit_ix, place_market_ix, prime_market, quote_lots_for_price, setup_context,
++    with_compute_budget,
++};
++use phoenix_rise::ix::constants::compute_discriminant;
++use phoenix_rise::ix::delegate_trader::{DelegateTraderParams, create_delegate_trader_ix};
++use phoenix_rise::ix::types::{OrderFlags, Side};
++use rise_example_program::{
++    CancelLimitOrderParams, GuardedCancelParams, GuardedFullParams, GuardedLimitOrderParams, GuardedMarketOrderParams,
++    LimitOrderCpiParams, MarketOrderCpiParams,
++};
++use solana_instruction::error::InstructionError;
++use solana_instruction::{AccountMeta, Instruction};
++use phoenix_rise_litesvm_test::{FixtureOraclePriceUpdate, FixturePrice, SdkLocalnetContext};
++use solana_pubkey::Pubkey;
++use solana_transaction_error::TransactionError;
++
++const OVER_SIZE_CAP: u32 = 6001;
++const ERR_OUTSIDE_PRICE_BAND: u32 = 6003;
++
++fn guard_pda(trader_account: &Pubkey, program_id: &Pubkey) -> Pubkey {
++    Pubkey::find_program_address(&[b"guard", trader_account.as_ref()], program_id).0
++}
++
++/// Reuse the example's market-order instruction for accounts and params, then
++/// swap the trader signer for the (non-signing) guard PDA and wrap the params.
++fn guarded_ix(base: Instruction, guard: Pubkey, max_base_lots: u64) -> Instruction {
++    let mut accounts = base.accounts.clone();
++    accounts[4] = AccountMeta::new_readonly(guard, false);
++    let order: MarketOrderCpiParams =
++        borsh::from_slice(&base.data[8..]).expect("decode market params");
++    let params = GuardedMarketOrderParams {
++        order,
++        max_base_lots,
++    };
++    let mut data = compute_discriminant("global:guarded_market_order").to_vec();
++    data.extend(to_vec(&params).expect("encode guarded params"));
++    Instruction {
++        program_id: base.program_id,
++        accounts,
++        data,
++    }
++}
++
++#[test]
++fn guard_pda_places_order_and_enforces_cap() {
++    let Some((mut context, program_id)) = setup_context() else {
++        return;
++    };
++    prime_market(&mut context);
++
++    let actor = context.actor("taker0");
++    let market = context.market("BTC");
++    let quote_decimals = context.fixture_mint("fakeUsdc").decimals;
++    let trader_account = context.actor_trader("taker0");
++    let guard = guard_pda(&trader_account, &program_id);
++
++    let base = place_market_ix(
++        &context,
++        &actor,
++        &market,
++        program_id,
++        Side::Bid,
++        BTC_BASE_LOTS,
++        quote_lots_for_price(&market, 100_500.0, quote_decimals, BTC_BASE_LOTS),
++        21,
++        OrderFlags::None,
++    );
++
++    // (3) Before delegation Phoenix must reject the guard as signer.
++    let pre = context.try_send_instructions_with_metadata(
++        with_compute_budget(guarded_ix(base.clone(), guard, BTC_BASE_LOTS)),
++        "payer",
++    );
++    let pre = pre.expect_err("undelegated guard must be rejected by Phoenix");
++    assert_eq!(
++        pre.err,
++        TransactionError::InstructionError(1, InstructionError::IncorrectAuthority),
++        "Phoenix must refuse a non-delegated guard with IncorrectAuthority"
++    );
++    assert!(
++        pre.meta
++            .logs
++            .iter()
++            .any(|l| l.contains("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih failed: Incorrect authority provided")),
++        "the refusal must come from Phoenix, not the guard"
++    );
++
++    // Owner hands the Phoenix position authority to the guard PDA.
++    let delegate = DelegateTraderParams::builder()
++        .trader_wallet(context.actor_pubkey("taker0"))
++        .trader_account(trader_account)
++        .new_position_authority(guard)
++        .build()
++        .expect("delegate params");
++    let delegate = create_delegate_trader_ix(delegate).expect("delegate ix");
++    context.send_instructions(vec![delegate.into()], "payer", "delegate-to-guard");
++
++    // (2) Over the cap: refused by the guard with its own error code.
++    let over = context
++        .try_send_instructions_with_metadata(
++            with_compute_budget(guarded_ix(base.clone(), guard, BTC_BASE_LOTS - 1)),
++            "payer",
++        )
++        .map(|_| ())
++        .map_err(|f| f.err);
++    assert_eq!(
++        over,
++        Err(TransactionError::InstructionError(
++            1,
++            InstructionError::Custom(OVER_SIZE_CAP)
++        ))
++    );
++
++    // (1) Within the cap: the guard PDA signs and Phoenix fills the order.
++    let ok = context
++        .try_send_instructions_with_metadata(
++            with_compute_budget(guarded_ix(base, guard, BTC_BASE_LOTS)),
++            "payer",
++        )
++        .expect("guarded order within cap should execute");
++    eprintln!("\n=== guarded order logs ===");
++    for l in &ok.logs {
++        eprintln!("{l}");
++    }
++    assert!(
++        ok.logs
++            .iter()
++            .any(|l| l.contains("guard: allowed, placing Phoenix market order")),
++        "guard path must run"
++    );
++    assert!(
++        ok.logs
++            .iter()
++            .any(|l| l.contains("guarded-market matching response")),
++        "Phoenix must return a matching response"
++    );
++}
++
++/// Swap the trader signer for the guard PDA and re-wrap the example's params.
++fn guarded_limit_ix(base: Instruction, guard: Pubkey, max_base_lots: u64) -> Instruction {
++    let mut accounts = base.accounts.clone();
++    accounts[4] = AccountMeta::new_readonly(guard, false);
++    let order: LimitOrderCpiParams = borsh::from_slice(&base.data[8..]).expect("decode limit");
++    let mut data = compute_discriminant("global:guarded_limit_order").to_vec();
++    data.extend(to_vec(&GuardedLimitOrderParams { order, max_base_lots }).unwrap());
++    Instruction { program_id: base.program_id, accounts, data }
++}
++
++fn guarded_cancel_ix(base: Instruction, guard: Pubkey) -> Instruction {
++    let mut accounts = base.accounts.clone();
++    accounts[4] = AccountMeta::new_readonly(guard, false);
++    let cancel: CancelLimitOrderParams =
++        borsh::from_slice(&base.data[8..]).expect("decode cancel");
++    let mut data = compute_discriminant("global:guarded_cancel").to_vec();
++    data.extend(to_vec(&GuardedCancelParams { cancel }).unwrap());
++    Instruction { program_id: base.program_id, accounts, data }
++}
++
++#[test]
++fn guard_pda_places_and_cancels_limit_order() {
++    let Some((mut context, program_id)) = setup_context() else {
++        return;
++    };
++    prime_market(&mut context);
++
++    let actor = context.actor("taker0");
++    let market = context.market("BTC");
++    let quote_decimals = context.fixture_mint("fakeUsdc").decimals;
++    let trader_account = context.actor_trader("taker0");
++    let guard = guard_pda(&trader_account, &program_id);
++
++    let price = market.price_usd_to_ticks(90_000.0, quote_decimals);
++    let limit_base = place_limit_ix(
++        &context, &actor, &market, program_id, Side::Bid, price, LIMIT_BASE_LOTS, 31,
++    );
++
++    // Delegate Phoenix position authority to the guard PDA.
++    let delegate = DelegateTraderParams::builder()
++        .trader_wallet(context.actor_pubkey("taker0"))
++        .trader_account(trader_account)
++        .new_position_authority(guard)
++        .build()
++        .expect("delegate params");
++    let delegate = create_delegate_trader_ix(delegate).expect("delegate ix");
++    context.send_instructions(vec![delegate.into()], "payer", "delegate-to-guard");
++
++    // Over the cap: refused with the guard's own code, before Phoenix.
++    let over = context
++        .try_send_instructions_with_metadata(
++            with_compute_budget(guarded_limit_ix(limit_base.clone(), guard, LIMIT_BASE_LOTS - 1)),
++            "payer",
++        )
++        .map(|_| ())
++        .map_err(|f| f.err);
++    assert_eq!(
++        over,
++        Err(TransactionError::InstructionError(1, InstructionError::Custom(OVER_SIZE_CAP)))
++    );
++
++    // Within the cap: the guard PDA places a resting limit order.
++    let placed = context
++        .try_send_instructions_with_metadata(
++            with_compute_budget(guarded_limit_ix(limit_base.clone(), guard, LIMIT_BASE_LOTS)),
++            "payer",
++        )
++        .expect("guarded limit order within cap should execute");
++    assert!(placed.logs.iter().any(|l| l.contains("guard: allowed, placing Phoenix limit order")));
++    let (order_price, seq) = matching_order_id(&placed.logs, "guarded-limit");
++    assert_eq!(order_price, price);
++
++    // The guard PDA cancels the order it placed.
++    let cancel = guarded_cancel_ix(
++        cancel_limit_ix(&context, &actor, &market, program_id, order_price, seq),
++        guard,
++    );
++    let cancelled = context
++        .try_send_instructions_with_metadata(with_compute_budget(cancel.clone()), "payer")
++        .expect("guard PDA must be able to cancel its resting order");
++    assert!(
++        cancelled
++            .logs
++            .iter()
++            .any(|l| l.contains("guard: allowed, cancelling Phoenix order")),
++        "cancel path must run"
++    );
++
++    // Cancelling again must fail: the order is really gone from the book.
++    let again = context.try_send_instructions_with_metadata(with_compute_budget(cancel.clone()), "payer");
++    assert!(
++        cancelled.logs.iter().any(|l| l.contains("Cancelling 1 orders")),
++        "Phoenix must report cancelling the resting order"
++    );
++    let again = again.expect("re-cancel is a Phoenix no-op, not an error");
++    assert!(
++        again.logs.iter().any(|l| l.contains("cancel requested for cold trader; operation is a no-op")),
++        "second cancel must find nothing left: the first really removed the order"
++    );
++}
++
++fn probe_ix(base: &Instruction, guard: Pubkey, gti: u8, atb: u8) -> Instruction {
++    let mut accounts = base.accounts.clone();
++    accounts[4] = AccountMeta::new_readonly(guard, false);
++    let mut data = compute_discriminant("global:mark_probe").to_vec();
++    data.extend([gti, atb]);
++    Instruction { program_id: base.program_id, accounts, data }
++}
++
++fn field(logs: &[String], needle: &str, key: &str) -> u64 {
++    let l = logs.iter().find(|l| l.contains(needle)).unwrap_or_else(|| panic!("no log {needle}"));
++    let rest = &l[l.find(key).unwrap() + key.len()..];
++    rest.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap()
++}
++
++fn delegate_to(context: &mut SdkLocalnetContext, guard: Pubkey, trader_account: Pubkey) {
++    let delegate = DelegateTraderParams::builder()
++        .trader_wallet(context.actor_pubkey("taker0"))
++        .trader_account(trader_account)
++        .new_position_authority(guard)
++        .build()
++        .expect("delegate params");
++    let delegate = create_delegate_trader_ix(delegate).expect("delegate ix");
++    context.send_instructions(vec![delegate.into()], "payer", "delegate-to-guard");
++}
++
++/// Open question 1: the guard can read Phoenix's mark price inside a CPI, via
++/// Hawkeye `ViewBbo` return data, and it follows oracle moves.
++#[test]
++fn mark_price_readable_in_cpi_and_tracks_oracle() {
++    let Some((mut context, program_id)) = setup_context() else { return; };
++    prime_market(&mut context);
++    let actor = context.actor("taker0");
++    let market = context.market("BTC");
++    let quote_decimals = context.fixture_mint("fakeUsdc").decimals;
++    let trader_account = context.actor_trader("taker0");
++    let guard = guard_pda(&trader_account, &program_id);
++    let base = place_market_ix(&context, &actor, &market, program_id, Side::Bid, BTC_BASE_LOTS,
++        quote_lots_for_price(&market, 100_500.0, quote_decimals, BTC_BASE_LOTS), 21, OrderFlags::None);
++    let order: MarketOrderCpiParams = borsh::from_slice(&base.data[8..]).unwrap();
++    let probe = probe_ix(&base, guard, order.global_trader_index_count, order.active_trader_buffer_count);
++
++    let m = context
++        .try_send_instructions_with_metadata(with_compute_budget(probe.clone()), "payer")
++        .expect("probe");
++    assert_eq!(field(&m.logs, "probe: mark_ticks", "mark_ticks="), market.price_usd_to_ticks(100_000.0, quote_decimals));
++    assert_eq!(field(&m.logs, "probe: mark_ticks", "mark_slot="), 200);
++
++    // Oracle and book move to $101k at a later slot; the mark must follow.
++    context.svm.warp_to_slot(210);
++    context.update_oracle_prices(&[FixtureOraclePriceUpdate::new(
++        "BTC",
++        Some(FixturePrice::from_usd(101_000.0)),
++        FixturePrice::from_usd(101_000.0),
++    )]);
++    context.update_spline_price_ticks("BTC", market.price_usd_to_ticks(101_000.0, quote_decimals));
++    let m2 = context
++        .try_send_instructions_with_metadata(with_compute_budget(probe), "payer")
++        .expect("probe after move");
++    let mark2 = field(&m2.logs, "probe: mark_ticks", "mark_ticks=");
++    eprintln!("mark after move: {mark2}, slot {}", field(&m2.logs, "probe: mark_ticks", "mark_slot="));
++    assert!(mark2 > market.price_usd_to_ticks(100_000.0, quote_decimals), "mark must move up");
++    assert!(field(&m2.logs, "probe: mark_ticks", "mark_slot=") > 200, "last-updated slot must advance");
++}
++
++/// Worst-case path: size check + mark band (ViewBbo) + margin read + Phoenix
++/// market order + margin read. Proves the band both passes and refuses, and
++/// records compute for the whole transaction.
++#[test]
++fn full_guard_path_band_and_compute() {
++    let Some((mut context, program_id)) = setup_context() else { return; };
++    prime_market(&mut context);
++    let actor = context.actor("taker0");
++    let market = context.market("BTC");
++    let quote_decimals = context.fixture_mint("fakeUsdc").decimals;
++    let trader_account = context.actor_trader("taker0");
++    let guard = guard_pda(&trader_account, &program_id);
++    delegate_to(&mut context, guard, trader_account);
++
++    let base = place_market_ix(&context, &actor, &market, program_id, Side::Bid, BTC_BASE_LOTS,
++        quote_lots_for_price(&market, 100_500.0, quote_decimals, BTC_BASE_LOTS), 21, OrderFlags::None);
++    let full = |px: u64| {
++        let mut accounts = base.accounts.clone();
++        accounts[4] = AccountMeta::new_readonly(guard, false);
++        let mut order: MarketOrderCpiParams = borsh::from_slice(&base.data[8..]).unwrap();
++        order.price_in_ticks = Some(px);
++        let params = GuardedFullParams { order, max_base_lots: BTC_BASE_LOTS, band_bps: 500 };
++        let mut data = compute_discriminant("global:guarded_full").to_vec();
++        data.extend(to_vec(&params).unwrap());
++        Instruction { program_id: base.program_id, accounts, data }
++    };
++
++    // Far outside a 5% band around a ~$100k mark: refused by the guard (6003).
++    let refused = context
++        .try_send_instructions_with_metadata(
++            with_compute_budget(full(market.price_usd_to_ticks(120_000.0, quote_decimals))),
++            "payer",
++        )
++        .map(|_| ())
++        .map_err(|f| f.err);
++    assert_eq!(
++        refused,
++        Err(TransactionError::InstructionError(1, InstructionError::Custom(ERR_OUTSIDE_PRICE_BAND)))
++    );
++
++    // Inside the band: executes, and compute is recorded.
++    let ok = context
++        .try_send_instructions_with_metadata(
++            with_compute_budget(full(market.price_usd_to_ticks(100_500.0, quote_decimals))),
++            "payer",
++        )
++        .expect("order inside band must execute");
++    assert!(ok.logs.iter().any(|l| l.contains("full: collateral_before=")));
++    eprintln!("FULL PATH compute_units_consumed = {}", ok.compute_units_consumed);
++    assert!(ok.compute_units_consumed < 1_400_000);
++}
