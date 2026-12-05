@@ -22,3 +22,8 @@
 
 ## Open: Flight collateral permission on mainnet
 Fee passthrough (operator and copy orders) needs Phoenix's collateral permission for Flight's collateral-transfer authority (bit 15), which the default local fixture lacks (tests create it). To verify against the real network when the Surfpool mainnet fork is set up (needs `HELIUS_RPC_URL`): derive `get_flight_authorized_collateral_transfer_permission_address(root_authority)` and check that the account exists, is Phoenix-owned and has bit 15 set. If not, fee passthrough cannot work on mainnet and the plan changes.
+
+## Q6 finding (section 8, checked against the real Phoenix binary)
+- Phoenix `WithdrawFunds` requires the destination token account to be owned by the signing trader authority (`AccountTokenOwnerMismatch`, code 269; `programs/guard/tests/probe_withdraw.rs`). So a withdraw can never reach a third party, but it also lands in the authority's own account, not in an arbitrary "home" wallet.
+- Consequence: if a smart account is the authority, funds land in the smart account's token account and need a second hop to the home wallet. The destination pin has to be enforced on that hop (or by a Firebreak-owned authority), not by Phoenix.
+- Squads v4 / Swig policy pinning of the second hop is NOT verified (no access to their programs here). From their public models, a keeper with execute rights can run any approved instruction, so "withdraw only to home" is not something a policy provides by itself. Needs a decision before building: see the section 8 report.
