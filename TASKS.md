@@ -37,8 +37,8 @@
 - [x] Reduce-only by a registered caller now needs an in-band price; the owner is exempt.
 
 ## 5. Copy trading (on-chain)
-- [ ] `follow` / `unfollow`, CopyLink with size ratio, max loss, start equity.
-- [ ] Max-loss check (7001) on copy-engine caller orders.
+- [x] `follow` / `unfollow`, CopyLink with size ratio, max loss, start equity.
+- [x] Max-loss check (7001) on copy-engine caller orders; missing/closed link = 7002.
 
 ## 6. Operator mode
 - [ ] `register_operator` with builder code + fee.

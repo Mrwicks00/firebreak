@@ -49,6 +49,7 @@ fn pre() -> PreTrade {
         equity: 10_000,
         caller_max_notional: 0,
         session_closed: false,
+        copy: None,
     }
 }
 
@@ -419,4 +420,24 @@ fn weekend_reduced_halves_band_and_caps_leverage_only_when_closed() {
     assert_eq!(post_trade(&l, 20_000, 10_000, true), Ok(()));
     l.weekend_max_leverage_x100 = 5_000;
     assert_eq!(effective_max_leverage_x100(&l, true), 1_000, "weekend cap never loosens");
+}
+
+// ---------- copy max loss (section 5) ----------
+
+#[test]
+fn copy_max_loss_boundary_and_order_after_budget() {
+    let l = Limits::new([1; 32], [2; 32], &rules());
+    let mut i = pre();
+    i.equity = 9_000;
+    i.copy = Some((10_000, 1_000));
+    assert_eq!(pre_loss(&l, &i), Ok(()), "exactly max_loss below start passes");
+    i.equity = 8_999;
+    assert_eq!(pre_loss(&l, &i), Err(GuardError::CopyMaxLossHit));
+    i.copy = None;
+    assert_eq!(pre_loss(&l, &i), Ok(()), "no link, no copy limit");
+    let mut l2 = l.clone();
+    l2.window_start_equity = 100_000;
+    l2.daily_loss_budget_quote = 1;
+    i.copy = Some((10_000, 1_000));
+    assert_eq!(pre_loss(&l2, &i), Err(GuardError::LossBudgetHit), "6008 precedes 7001");
 }

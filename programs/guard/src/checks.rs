@@ -32,6 +32,8 @@ pub struct PreTrade {
     pub caller_max_notional: u64,
     /// Phoenix reports the market's session as closed (after-hours commodity/RWA market).
     pub session_closed: bool,
+    /// Copy-trading link for a copy-engine caller: (start_equity, max_loss_quote).
+    pub copy: Option<(i64, u64)>,
 }
 
 /// Order notional in quote lots: base lots x price ticks x tick size. `None` on overflow.
@@ -84,6 +86,12 @@ pub fn pre_mark(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
 pub fn pre_loss(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     if (i.equity as i128) < (l.window_start_equity as i128) - (l.daily_loss_budget_quote as i128) {
         return Err(GuardError::LossBudgetHit);
+    }
+    // 6b. copy link max loss: equity may not fall more than max_loss below the follow snapshot.
+    if let Some((start_equity, max_loss)) = i.copy {
+        if (i.equity as i128) < (start_equity as i128) - (max_loss as i128) {
+            return Err(GuardError::CopyMaxLossHit);
+        }
     }
     // 7. weekend mode 1: no risk-increasing orders while Phoenix has the session closed.
     if i.session_closed && l.weekend_mode == WEEKEND_BLOCK {

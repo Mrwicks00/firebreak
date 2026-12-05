@@ -37,14 +37,21 @@ pub struct Ctx<'a> {
     pub caller_pda: &'a AccountInfo,
     pub global_trader_index: &'a [AccountInfo],
     pub active_trader_buffer: &'a [AccountInfo],
+    pub extra: &'a [AccountInfo],
     pub guard_bump: u8,
 }
 
 impl<'a> Ctx<'a> {
     pub fn load(accounts: &'a [AccountInfo], gti: u8, atb: u8) -> Result<Self, ProgramError> {
+        Self::load_n(accounts, gti, atb, 0)
+    }
+
+    /// Like `load`, but allows up to `max_extra` trailing accounts after the Phoenix tail
+    /// (exposed as `extra`): the copy link on order paths, link + system program on `follow`.
+    pub fn load_n(accounts: &'a [AccountInfo], gti: u8, atb: u8, max_extra: usize) -> Result<Self, ProgramError> {
         let (gti, atb) = (gti as usize, atb as usize);
         let end = FIXED + gti + atb;
-        if accounts.len() != end {
+        if accounts.len() < end || accounts.len() > end + max_extra {
             msg!("guard: wrong account count");
             return Err(ProgramError::NotEnoughAccountKeys);
         }
@@ -86,6 +93,7 @@ impl<'a> Ctx<'a> {
             caller_pda: &accounts[11],
             global_trader_index: &accounts[FIXED..FIXED + gti],
             active_trader_buffer: &accounts[FIXED + gti..end],
+            extra: &accounts[end..],
             guard_bump,
         })
     }

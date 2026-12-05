@@ -124,3 +124,10 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 - Check 7 (6009, mode 1) runs right after the loss check. Mode 2 halves `price_band_bps` in the band check and uses `min(max_leverage, weekend_max_leverage)` in the post-trade leverage check.
 - `guarded_reduce_only`: owner = no band; registered caller must send a price inside the band (fresh mark required), else 6006 / 6013.
 - Gap: leverage is checked for the traded market only (Hawkeye's ViewMargin has no account-wide notional).
+
+### Section 5 implementation notes
+- `follow` (tag 15): owner signs in the caller slot of the usual account layout, then `[copy_link (w), system_program]` after the Phoenix tail. It snapshots Hawkeye effective equity as `start_equity`. Terms: ratio 1..=50_000 bps, max loss > 0, leader != follower. The follower's `loosen_delay_secs` must already be >= 72h (`DEFAULT_FOLLOWER_LOOSEN_DELAY_SECS`); raising it is a tightening, so the owner does that first. This is a plain `InvalidArgument` refusal, not a numbered code. Following the same leader twice fails (link exists); re-follow after `unfollow`.
+- `unfollow` (tag 16): owner closes the link, rent returns, `Unfollowed` event.
+- A caller with role `copy_engine` must pass its link as one optional trailing account on `guarded_market_order` / `guarded_limit_order`. Missing, not program-owned, not the `["copy", trader, leader]` PDA of this trader, or `active = 0` -> 7002 (with an event). Equity below `start_equity - max_loss_quote` -> 7001, checked right after the loss budget (6008) and before weekend (6009). Agent/operator callers ignore links. Reduce-only and cancels never need a link.
+- The guard cannot see the leader's trades, so `size_ratio_bps` is stored for the engine and not enforced on-chain; the on-chain protection is the follower's own limits plus the max loss.
+- The link's loss baseline is per link; a follower with several links must pass the matching link, and the engine can only choose among the owner's own links.

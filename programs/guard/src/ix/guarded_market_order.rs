@@ -49,7 +49,7 @@ impl Params {
 
 pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let p: Params = super::parse(data)?;
-    let ctx = Ctx::load(accounts, p.global_trader_index_count, p.active_trader_buffer_count)?;
+    let ctx = Ctx::load_n(accounts, p.global_trader_index_count, p.active_trader_buffer_count, 1)?;
     let order = Order { side: p.side as u8, base_lots: p.num_base_lots, price_ticks: p.price_in_ticks };
     run_guarded(&ctx, &order, |c| {
         c.place_market(p.args(FLAGS_NONE))?;

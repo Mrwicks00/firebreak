@@ -386,3 +386,53 @@ pub fn set_session(ctx: &mut SdkLocalnetContext, symbol: &str, commodity: bool, 
     acct.data[off] = b;
     ctx.svm.set_account(map_key, acct).expect("write asset map");
 }
+
+// ---------- copy trading ----------
+
+pub const FOLLOWER_DELAY: u32 = 259_200;
+
+pub fn copy_link_pda(follower: &Pubkey, leader: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[guard::seeds::COPY, follower.as_ref(), leader.as_ref()], &guard_id()).0
+}
+
+pub fn follow_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, owner: &Pubkey, leader: &Pubkey, ratio: u16, max_loss: u64) -> Instruction {
+    let (g, a) = counts(ctx);
+    let trader = ctx.actor_trader(actor);
+    let mut m = order_accounts(ctx, actor, symbol, owner);
+    m[9] = AccountMeta::new(*owner, true);
+    m.push(AccountMeta::new(copy_link_pda(&trader, leader), false));
+    m.push(AccountMeta::new_readonly(Pubkey::default(), false));
+    ixn(
+        m,
+        data(
+            ix::FOLLOW,
+            &ix::follow::Params {
+                global_trader_index_count: g,
+                active_trader_buffer_count: a,
+                leader_trader: leader.to_bytes(),
+                size_ratio_bps: ratio,
+                max_loss_quote: max_loss,
+            },
+        ),
+    )
+}
+
+pub fn unfollow_ix(owner: &Pubkey, trader: &Pubkey, leader: &Pubkey) -> Instruction {
+    ixn(
+        vec![
+            AccountMeta::new(*owner, true),
+            AccountMeta::new_readonly(limits_pda(trader), false),
+            AccountMeta::new(copy_link_pda(trader, leader), false),
+        ],
+        data(ix::UNFOLLOW, &ix::unfollow::Params { leader_trader: leader.to_bytes() }),
+    )
+}
+
+pub fn read_link(ctx: &SdkLocalnetContext, follower: &Pubkey, leader: &Pubkey) -> Option<guard::state::CopyLink> {
+    let acct = ctx.svm.get_account(&copy_link_pda(follower, leader))?;
+    if acct.data.is_empty() {
+        return None;
+    }
+    assert_eq!(acct.owner, guard_id());
+    Some(guard::state::load(&acct.data, guard::state::CopyLink::LEN).unwrap())
+}

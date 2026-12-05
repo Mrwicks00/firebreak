@@ -11,6 +11,8 @@ pub const MAX_MARKETS: usize = 16;
 /// `PendingChange.kind`
 pub const CHANGE_NONE: u8 = 0;
 
+/// Not a registrable role: marks the owner in `Authorized`.
+pub const ROLE_OWNER: u8 = 255;
 pub const WEEKEND_OFF: u8 = 0;
 pub const WEEKEND_BLOCK: u8 = 1;
 pub const WEEKEND_REDUCED: u8 = 2;

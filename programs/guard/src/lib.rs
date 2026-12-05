@@ -50,6 +50,8 @@ pub fn process_instruction(
         ix::GUARDED_CANCEL => ix::guarded_cancel::process(accounts, data),
         ix::GUARDED_REDUCE_ONLY => ix::guarded_reduce_only::process(accounts, data),
         ix::SNAPSHOT_EQUITY => ix::snapshot_equity::process(accounts, data),
+        ix::FOLLOW => ix::follow::process(accounts, data),
+        ix::UNFOLLOW => ix::unfollow::process(accounts, data),
         ix::PAUSE => ix::pause::process(accounts, data),
         ix::UNPAUSE => ix::unpause::process(accounts, data),
         ix::REVOKE => ix::revoke::process(accounts, data),

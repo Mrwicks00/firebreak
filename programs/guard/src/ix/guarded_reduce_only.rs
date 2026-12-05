@@ -38,6 +38,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
             equity: 0,
             caller_max_notional: 0,
             session_closed: ctx.session_closed(asset_id)?,
+            copy: None,
         };
         if let Err(e) = checks::pre_mark(&limits, &pre) {
             return Err(refuse(&limits, &auth.caller_key, asset_id, e, now));

@@ -13,7 +13,8 @@ use crate::checks::{self, PreTrade};
 use crate::errors::GuardError;
 use crate::events::{self, OrderAllowed, OrderRefused, TAG_ORDER_ALLOWED, TAG_ORDER_REFUSED};
 use crate::phoenix::Ctx;
-use crate::state::Limits;
+use crate::seeds::COPY;
+use crate::state::{self, CopyLink, Limits, ROLE_COPY_ENGINE};
 use crate::util::*;
 
 /// What the instruction wants to do, already reduced to the fields the checks need.
@@ -56,6 +57,24 @@ pub fn authorize_or_refuse(
     }
 }
 
+/// The follower's copy link passed as the one trailing account: program-owned, a real
+/// `["copy", trader, leader]` PDA of this trader account, and active. Anything else is 7002.
+fn load_active_link(ctx: &Ctx) -> Result<CopyLink, GuardError> {
+    let Some(acct) = ctx.extra.first() else { return Err(GuardError::CopyLinkInactive) };
+    if acct.owner() != &crate::ID || acct.data_len() < CopyLink::LEN {
+        return Err(GuardError::CopyLinkInactive);
+    }
+    let link: CopyLink = {
+        let d = acct.try_borrow_data().map_err(|_| GuardError::CopyLinkInactive)?;
+        state::load(&d, CopyLink::LEN).map_err(|_| GuardError::CopyLinkInactive)?
+    };
+    let (expected, _) = pinocchio::pubkey::find_program_address(&[COPY, ctx.trader_account.key(), &link.leader_trader], &crate::ID);
+    if &expected != acct.key() || &link.follower_trader != ctx.trader_account.key() || link.active == 0 {
+        return Err(GuardError::CopyLinkInactive);
+    }
+    Ok(link)
+}
+
 /// Run a full risk-increasing order. `place` performs the Phoenix CPI.
 pub fn run_guarded(
     ctx: &Ctx,
@@ -69,6 +88,17 @@ pub fn run_guarded(
     let caller = auth.caller_key;
     let refuse_with = |l: &Limits, e: GuardError| refuse(l, &caller, asset_id, e, now);
 
+    // A copy-engine caller must present an active copy link of this account (7002 otherwise):
+    // the link is how its max-loss limit (7001) is enforced, so it cannot be omitted.
+    let copy = if auth.role == ROLE_COPY_ENGINE {
+        match load_active_link(ctx) {
+            Ok(link) => Some((link.start_equity, link.max_loss_quote)),
+            Err(e) => return Err(refuse_with(&limits, e)),
+        }
+    } else {
+        None
+    };
+
     // Stage 1: nothing read from the chain yet.
     let mut pre = PreTrade {
         asset_id,
@@ -81,6 +111,7 @@ pub fn run_guarded(
         equity: 0,
         caller_max_notional: auth.caller_max_notional,
         session_closed: ctx.session_closed(asset_id)?,
+        copy,
     };
     if let Err(e) = checks::pre_static(&limits, &pre) {
         return Err(refuse_with(&limits, e));

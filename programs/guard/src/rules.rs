@@ -7,6 +7,8 @@ use borsh::{BorshDeserialize, BorshSerialize};
 use crate::state::{Limits, MAX_MARKETS, WEEKEND_BLOCK, WEEKEND_OFF, WEEKEND_REDUCED};
 
 pub const MIN_LOOSEN_DELAY_SECS: u32 = 3_600;
+/// Follower accounts must keep at least this loosen delay while following (72h).
+pub const DEFAULT_FOLLOWER_LOOSEN_DELAY_SECS: u32 = 259_200;
 pub const DEFAULT_LOOSEN_DELAY_SECS: u32 = 86_400;
 pub const MIN_LOSS_WINDOW_SECS: u32 = 60;
 pub const MAX_BAND_BPS: u16 = 10_000;

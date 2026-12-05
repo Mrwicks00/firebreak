@@ -2,6 +2,7 @@
 
 pub mod apply_pending;
 pub mod cancel_pending;
+pub mod follow;
 pub mod guarded_cancel;
 pub mod guarded_limit_order;
 pub mod guarded_market_order;
@@ -14,6 +15,7 @@ pub mod remove_caller;
 pub mod revoke;
 pub mod snapshot_equity;
 pub mod tighten_limits;
+pub mod unfollow;
 pub mod unpause;
 
 pub const INIT_LIMITS: u8 = 0;
@@ -31,6 +33,8 @@ pub const PAUSE: u8 = 11;
 pub const UNPAUSE: u8 = 12;
 pub const REVOKE: u8 = 13;
 pub const SNAPSHOT_EQUITY: u8 = 14;
+pub const FOLLOW: u8 = 15;
+pub const UNFOLLOW: u8 = 16;
 
 use borsh::BorshDeserialize;
 use pinocchio::msg;

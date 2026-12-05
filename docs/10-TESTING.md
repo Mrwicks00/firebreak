@@ -64,3 +64,8 @@ Run: see `RUN-gate-test.md`.
 - Reduce-only by a registered caller needs a price inside the band (no price / outside / stale mark refuse); the owner is exempt.
 - The perp asset map must be owned by Phoenix (else `IllegalOwner`), so a fake map cannot hide a closed session.
 - Not covered: the flag only changes when Phoenix's market authority updates it; the guard trusts that state. Leverage is per-market because Hawkeye's margin view returns no account-wide notional (only aggregate margin).
+
+## Section 5 results (copy trading, LiteSVM)
+- follow: link created with start equity snapshot and `Followed` event; refuses 24h loosen delay, ratio 0 / >50_000, max loss 0, self-follow, strangers, duplicate link.
+- Copy-engine order: passes with its link; no link / wrong account / closed link -> 7002 + event; plain agent unaffected.
+- 7001 at the boundary (pure test) and in the VM after a price move; reduce-only still exits; unfollow closes the link and stops the engine.

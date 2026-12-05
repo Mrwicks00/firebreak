@@ -657,3 +657,177 @@ fn weekend_reduced_applies_the_weekend_leverage_cap_only_while_closed() {
     let r = e.buy(LOTS, Some(PX));
     e.assert_refused(&r, 6007, e.btc);
 }
+
+// ---------- copy trading (section 5) ----------
+
+struct Copy {
+    e: Env,
+    engine: Pubkey,
+    leader: Pubkey,
+}
+
+/// Follower account with a registered copy engine and an active link (max loss `max_loss`).
+fn copy_env(edit: impl FnOnce(&mut guard::rules::Rules, u64, u64), max_loss: u64) -> Option<Copy> {
+    let mut e = env_with(edit, None)?;
+    let engine = e.ctx.add_signer("engine", 5_000_000_000);
+    let (o, t) = (e.owner, e.trader);
+    e.send(register_caller_ix(&o, &t, &engine, ROLE_COPY_ENGINE, 0, 0)).unwrap();
+    let leader = Pubkey::new_unique();
+    let mut c = Copy { e, engine, leader };
+    c.e.tighten(|r| r.loosen_delay_secs = FOLLOWER_DELAY);
+    let f = follow_ix(&c.e.ctx, "taker0", "BTC", &o, &leader, 10_000, max_loss);
+    c.e.send(f).expect("follow");
+    Some(c)
+}
+
+impl Copy {
+    /// Engine market order, optionally with the link account appended.
+    fn order(&mut self, side: Side, lots: u64, px: u64, link: Option<Pubkey>) -> Res {
+        let p = market_params(&self.e.ctx, side, Some(px), lots);
+        let mut ix = market_order_ix(&self.e.ctx, "taker0", "BTC", &self.engine, p);
+        if let Some(l) = link {
+            ix.accounts.push(solana_instruction::AccountMeta::new_readonly(l, false));
+        }
+        self.e.send(ix)
+    }
+    fn link(&self) -> Pubkey {
+        copy_link_pda(&self.e.trader, &self.leader)
+    }
+    fn assert_refused(&self, r: &Res, code: u32) {
+        let f = r.as_ref().expect_err("should refuse");
+        assert_eq!(ix_error(r), Some(custom(code)), "wrong error: {:?}", f.err);
+        let evs = events_with_tag(&f.meta.logs, TAG_ORDER_REFUSED);
+        assert_eq!(evs.len(), 1);
+        let ev: OrderRefused = decode(&evs[0]);
+        assert_eq!((ev.code, ev.caller), (code, self.engine.to_bytes()));
+    }
+}
+
+#[test]
+fn follow_creates_a_link_with_start_equity_and_emits_an_event() {
+    let Some(mut c) = copy_env(|_, _, _| {}, 1_000_000) else { return };
+    let l = read_link(&c.e.ctx, &c.e.trader, &c.leader).expect("link exists");
+    assert_eq!(l.follower_trader, c.e.trader.to_bytes());
+    assert_eq!(l.leader_trader, c.leader.to_bytes());
+    assert_eq!((l.size_ratio_bps, l.max_loss_quote, l.active), (10_000, 1_000_000, 1));
+    assert_eq!(l.start_equity, 10_000_000_000_000, "fixture equity snapshotted");
+    // second follow of the same leader: the link already exists
+    let o = c.e.owner;
+    let f = follow_ix(&c.e.ctx, "taker0", "BTC", &o, &c.leader, 5_000, 5);
+    assert!(c.e.send(f).is_err(), "cannot open the same link twice");
+}
+
+#[test]
+fn follow_event_carries_the_terms() {
+    let Some(mut e) = env() else { return };
+    let (o, t) = (e.owner, e.trader);
+    e.tighten(|r| r.loosen_delay_secs = FOLLOWER_DELAY);
+    let leader = Pubkey::new_unique();
+    let f = follow_ix(&e.ctx, "taker0", "BTC", &o, &leader, 2_500, 777);
+    let m = e.send(f).unwrap();
+    let evs = events_with_tag(&m.logs, TAG_FOLLOWED);
+    assert_eq!(evs.len(), 1);
+    let ev: Followed = decode(&evs[0]);
+    assert_eq!((ev.follower_trader, ev.leader_trader), (t.to_bytes(), leader.to_bytes()));
+    assert_eq!((ev.size_ratio_bps, ev.max_loss_quote, ev.start_equity), (2_500, 777, 10_000_000_000_000));
+}
+
+#[test]
+fn follow_refuses_bad_terms_strangers_and_a_short_loosen_delay() {
+    let Some(mut e) = env() else { return };
+    let (o, t) = (e.owner, e.trader);
+    let leader = Pubkey::new_unique();
+    // loosen delay is still 24h from the test rules: followers need 72h
+    let f = follow_ix(&e.ctx, "taker0", "BTC", &o, &leader, 10_000, 1_000);
+    assert!(e.send(f).is_err(), "24h loosen delay is too short for a follower");
+    e.tighten(|r| r.loosen_delay_secs = FOLLOWER_DELAY);
+    for (who, ratio, loss, ldr) in [
+        (o, 0u16, 1_000u64, leader),
+        (o, 50_001, 1_000, leader),
+        (o, 10_000, 0, leader),
+        (o, 10_000, 1_000, t), // self
+    ] {
+        let f = follow_ix(&e.ctx, "taker0", "BTC", &who, &ldr, ratio, loss);
+        assert!(e.send(f).is_err(), "bad terms {ratio} {loss}");
+    }
+    let stranger = e.ctx.add_signer("stranger", 5_000_000_000);
+    let f = follow_ix(&e.ctx, "taker0", "BTC", &stranger, &leader, 10_000, 1_000);
+    assert!(e.send(f).is_err(), "only the owner can follow");
+    assert!(read_link(&e.ctx, &t, &leader).is_none());
+    let f = follow_ix(&e.ctx, "taker0", "BTC", &o, &leader, 50_000, 1_000);
+    e.send(f).expect("boundary ratio is fine");
+}
+
+#[test]
+fn copy_engine_order_with_the_link_passes_and_emits_an_event() {
+    let Some(mut c) = copy_env(|_, _, _| {}, 1_000_000_000) else { return };
+    let link = c.link();
+    let m = c.order(Side::Bid, LOTS, PX, Some(link)).expect("engine order inside limits");
+    assert_eq!(filled(&m, "guarded-market"), LOTS);
+    let ev: OrderAllowed = decode(&events_with_tag(&m.logs, TAG_ORDER_ALLOWED)[0]);
+    assert_eq!(ev.caller, c.engine.to_bytes());
+}
+
+#[test]
+fn copy_engine_without_a_link_is_refused_7002() {
+    let Some(mut c) = copy_env(|_, _, _| {}, 1_000_000_000) else { return };
+    let r = c.order(Side::Bid, 1, PX, None);
+    c.assert_refused(&r, 7002);
+    // a program-owned account that is not a link (the limits account) is no link either
+    let lim = limits_pda(&c.e.trader);
+    let r = c.order(Side::Bid, 1, PX, Some(lim));
+    c.assert_refused(&r, 7002);
+    // nor is a nonexistent link address
+    let r = c.order(Side::Bid, 1, PX, Some(Pubkey::new_unique()));
+    c.assert_refused(&r, 7002);
+}
+
+#[test]
+fn a_plain_agent_does_not_need_a_link() {
+    let Some(mut c) = copy_env(|_, _, _| {}, 1) else { return };
+    // max loss of 1 lot is irrelevant to a non-copy caller
+    c.e.buy(1, Some(PX)).expect("agent order is not subject to the copy link");
+}
+
+#[test]
+fn unfollow_closes_the_link_and_the_engine_is_refused_7002() {
+    let Some(mut c) = copy_env(|_, _, _| {}, 1_000_000_000) else { return };
+    let link = c.link();
+    c.order(Side::Bid, 1, PX, Some(link)).unwrap();
+    let (o, t, ldr) = (c.e.owner, c.e.trader, c.leader);
+    let m = c.e.send(unfollow_ix(&o, &t, &ldr)).expect("unfollow");
+    let ev: Unfollowed = decode(&events_with_tag(&m.logs, TAG_UNFOLLOWED)[0]);
+    assert_eq!((ev.follower_trader, ev.leader_trader), (t.to_bytes(), ldr.to_bytes()));
+    assert!(read_link(&c.e.ctx, &t, &ldr).is_none(), "link account closed");
+    let r = c.order(Side::Bid, 1, PX, Some(link));
+    c.assert_refused(&r, 7002);
+    // a stranger cannot unfollow
+    let stranger = c.e.ctx.add_signer("stranger2", 5_000_000_000);
+    assert!(c.e.send(unfollow_ix(&stranger, &t, &ldr)).is_err());
+}
+
+#[test]
+fn copy_max_loss_refuses_7001_but_reduce_only_still_exits() {
+    let Some(mut c) = copy_env(|_, _, _| {}, 500_000) else { return };
+    let link = c.link();
+    c.order(Side::Bid, LOTS, PX, Some(link)).expect("opens a long");
+    move_btc(&mut c.e, 99_000.0);
+    let r = c.order(Side::Bid, 1, 99_500, Some(link));
+    c.assert_refused(&r, 7001);
+    // the owner's own agent is not bound by the follow-time max loss
+    c.e.buy(1, Some(99_500)).expect("non-copy caller unaffected");
+    // the engine can always flatten
+    let p = market_params(&c.e.ctx, Side::Ask, Some(95_000), 5);
+    let ix = reduce_only_ix(&c.e.ctx, "taker0", "BTC", &c.engine, p); // no link needed to reduce
+    let m = c.e.send(ix);
+    assert!(m.is_ok(), "reduce-only passes after the max loss is hit: {:?}", m.err().map(|f| f.err));
+}
+
+#[test]
+fn copy_max_loss_allows_orders_while_the_loss_is_inside_the_limit() {
+    let Some(mut c) = copy_env(|_, _, _| {}, 10_000_000) else { return };
+    let link = c.link();
+    c.order(Side::Bid, LOTS, PX, Some(link)).unwrap();
+    move_btc(&mut c.e, 99_000.0); // ~2.5M of loss, under 10M
+    c.order(Side::Bid, 1, 99_500, Some(link)).expect("inside the max loss");
+}
