@@ -61,7 +61,20 @@ fn render() -> String {
     };
     let fol = follow::Params { global_trader_index_count: 1, active_trader_buffer_count: 2, leader_trader: k(3), size_ratio_bps: 2_500, max_loss_quote: 777, leader_operator: k(4) };
     let reg = register_operator::Params { builder_code: k(5), fee_bps: 10, name: [b'x'; 32] };
+    let mut allowed = [0u64; guard::state::MAX_MARKETS];
+    let mut caps = [0u64; guard::state::MAX_MARKETS];
+    allowed[0] = 39; caps[0] = 50;
+    allowed[1] = 1; caps[1] = 7;
+    let rules = guard::rules::Rules {
+        allowed_markets: allowed, max_base_lots_per_order: caps, max_notional_usd: 1_000_000, max_position_notional_usd: 5_000_000,
+        price_band_bps: 500, max_leverage_x100: 1_000, daily_loss_budget_quote: 123_456, loss_window_secs: 86_400,
+        weekend_mode: 2, weekend_max_leverage_x100: 200, cooloff_after_liq_secs: 3_600, loosen_delay_secs: 86_400,
+    };
+    let init = guard::ix::init_limits::Params { rules };
+    let regc = guard::ix::register_caller::Params { caller: k(6), role: 1, max_notional_usd: 999, expires_ts: -5 };
     let ixs = [
+        ("init_limits", market_tag(guard::ix::INIT_LIMITS, &to_vec(&init).unwrap())),
+        ("register_caller", market_tag(guard::ix::REGISTER_CALLER, &to_vec(&regc).unwrap())),
         ("guarded_market_order", market_tag(guard::ix::GUARDED_MARKET_ORDER, &to_vec(&market).unwrap())),
         ("guarded_limit_order", market_tag(guard::ix::GUARDED_LIMIT_ORDER, &to_vec(&limit).unwrap())),
         ("follow", market_tag(guard::ix::FOLLOW, &to_vec(&fol).unwrap())),

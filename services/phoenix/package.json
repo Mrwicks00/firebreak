@@ -1,0 +1,10 @@
+{
+  "name": "firebreak-phoenix-adapters",
+  "private": true,
+  "type": "module",
+  "description": "Real Phoenix adapters and fork tooling. Separate from the zero-dependency core in ../.",
+  "dependencies": {
+    "@ellipsis-labs/rise": "0.13.0",
+    "@solana/kit": "^8.4.0"
+  }
+}

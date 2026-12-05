@@ -142,6 +142,39 @@ export function followData(p: FollowParams): Uint8Array {
     .finish();
 }
 
+export interface Rules {
+  /** Up to 16 (assetId, maxBaseLotsPerOrder) pairs; unused slots are zero. */
+  markets: [bigint, bigint][];
+  maxNotionalUsd: bigint;
+  maxPositionNotionalUsd: bigint;
+  priceBandBps: number;
+  maxLeverageX100: number;
+  dailyLossBudgetQuote: bigint;
+  lossWindowSecs: number;
+  /** 0 off, 1 block, 2 reduced (state.rs WEEKEND_*). */
+  weekendMode: number;
+  weekendMaxLeverageX100: number;
+  cooloffAfterLiqSecs: number;
+  loosenDelaySecs: number;
+}
+
+export function rulesBytes(r: Rules, w = new Writer()): Writer {
+  const MAX = 16;
+  if (r.markets.length > MAX) throw new Error("at most 16 markets");
+  for (let i = 0; i < MAX; i++) w.u64(r.markets[i]?.[0] ?? 0n);
+  for (let i = 0; i < MAX; i++) w.u64(r.markets[i]?.[1] ?? 0n);
+  return w
+    .u64(r.maxNotionalUsd).u64(r.maxPositionNotionalUsd).u16(r.priceBandBps).u16(r.maxLeverageX100)
+    .u64(r.dailyLossBudgetQuote).u32(r.lossWindowSecs).u8(r.weekendMode).u16(r.weekendMaxLeverageX100)
+    .u32(r.cooloffAfterLiqSecs).u32(r.loosenDelaySecs);
+}
+
+export const initLimitsData = (r: Rules): Uint8Array => rulesBytes(r, new Writer().u8(IX.INIT_LIMITS)).finish();
+
+export function registerCallerData(caller: string, role: number, maxNotionalUsd: bigint, expiresTs: bigint): Uint8Array {
+  return new Writer().u8(IX.REGISTER_CALLER).bytes(decodeBase58(caller)).u8(role).u64(maxNotionalUsd).i64(expiresTs).finish();
+}
+
 export function registerOperatorData(builderCode: string, feeBps: number, name: string): Uint8Array {
   const n = new Uint8Array(32);
   n.set(new TextEncoder().encode(name).slice(0, 32));

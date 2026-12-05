@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { decodeBase58, encodeBase58, fromHex, toHex } from "../lib/base58.ts";
 import { decodeEvent, eventsFromLogs } from "../lib/events.ts";
 import {
+  initLimitsData, registerCallerData,
   IX, Side, SelfTrade, followData, guardPdas, limitOrderData, marketOrderData, registerOperatorData,
 } from "../lib/ix.ts";
 
@@ -74,6 +75,15 @@ test("instruction encoders reproduce the Rust bytes exactly", () => {
     g.ix.follow,
   );
   assert.equal(toHex(registerOperatorData(k(5), 10, "x".repeat(32))), g.ix.register_operator);
+  assert.equal(
+    toHex(initLimitsData({
+      markets: [[39n, 50n], [1n, 7n]], maxNotionalUsd: 1_000_000n, maxPositionNotionalUsd: 5_000_000n, priceBandBps: 500,
+      maxLeverageX100: 1_000, dailyLossBudgetQuote: 123_456n, lossWindowSecs: 86_400, weekendMode: 2,
+      weekendMaxLeverageX100: 200, cooloffAfterLiqSecs: 3_600, loosenDelaySecs: 86_400,
+    })),
+    g.ix.init_limits,
+  );
+  assert.equal(toHex(registerCallerData(k(6), 1, 999n, -5n)), g.ix.register_caller);
 });
 
 test("events are only accepted from the guard program's own log lines", () => {
