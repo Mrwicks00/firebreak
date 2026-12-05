@@ -1,16 +1,21 @@
-# Section 3 plan: guard core (single owner)
+# Section 7 plan: off-chain services (TypeScript, dependency-free)
 
-Design in docs/03 "Section 3 implementation notes". Order of work (each step ends green):
-- [x] A. Pure logic + host tests: rules (validate, tighter-than), pending kinds, checks (pre/post), window roll
-- [x] B. util/phoenix modules; limits admin ix: init_limits, tighten_limits, queue_loosen, cancel_pending, apply_pending (+ clock-warp tests)
-- [x] C. register_caller / remove_caller; pause / unpause / revoke
-- [x] D. guarded_market_order / guarded_limit_order / guarded_cancel / guarded_reduce_only (+ every check pass & refuse)
-- [x] E. snapshot_equity + loss window; events asserted from tx logs
-- [x] F. Compute measurement, docs/TASKS, commit
+Environment: no network (npm/RPC/Helius unreachable), no bun/tsc. So: Node 24 native TS type stripping,
+`node:sqlite`, `node:test`, `fetch`; zero npm dependencies. Anything needing Phoenix's HTTP SDK or a live RPC sits
+behind an interface (`RpcClient`, `FillSource`, `Sender`) with fakes in tests; adapters are written but only
+exercised against fakes and golden fixtures generated from the Rust program.
+
+- [x] A. Golden fixtures from Rust (events, ix data, PDAs) + `services/lib`: base58, PDA, borsh, events, errors, ix encoders
+- [x] B. Indexer: SQLite schema, RPC poller (cursor, retries), guard-event ingestion, fill ingestion via FillSource
+- [x] C. Copy engine: sizing, guarded-order builder, retry/backoff, refusal handling (no retry), reconciler
+- [x] D. Leaderboard: stats from fills, ranking rules, API (node:http), PDA -> wallet mapping
+- [x] E. Sample agent that explains each order/refusal
+- [x] F. Docs, TASKS, commit
+
+Rules kept: no keys in repo (engine key read from env at run time, never logged), nothing signs/sends unless a
+`Sender` with a key is configured by the operator; dry-run is the default.
 
 ## Review
-- 92 tests pass via scripts/ci.sh; allowed order = 135,602 CU.
-- Found while testing: Phoenix refuses margin views on a stale mark with its own error (12289) before our freshness check could run -> reordered pipeline into stages, guard threshold 40 slots, 12289 mapped to 6013.
-- Spec fixes made: market slot occupied iff cap>0 (asset id 0 is real), new code 6013, `total_refused` cannot be incremented on a reverted tx.
-- Open for the owner: reduce-only skips the price band (see docs/03 notes).
-- Known limits: leverage = traded market only; owner can still trade Phoenix directly (bypass); weekend/cool-off pending.
+- 50 TS tests + Rust golden test; services run offline. Built to interfaces where Phoenix HTTP/live RPC/signing are needed.
+- Found: Node's strip-only TS mode rejects constructor parameter properties; use explicit fields.
+- Not built: live Sender, Phoenix adapters, wallet-link detection (documented in services/README.md).

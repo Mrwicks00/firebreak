@@ -78,3 +78,11 @@ Run: see `RUN-gate-test.md`.
 
 ## Copy orders pay the leader (LiteSVM, real Flight)
 - Link stores the agreed operator and fee; copy order with link + builder accounts pays the leader's builder; without them 7003; a different builder or operator registration is refused; links without a leader fee need no builder accounts; unregistered operator at follow is refused.
+
+## Section 7 results (services, `node --test`, no network)
+- 50 tests, zero npm dependencies (Node 24 type stripping + `node:sqlite`). Rust writes `services/test/fixtures/golden.json` (events, instruction bytes, PDAs, Phoenix trader PDAs); the Rust golden test fails when it is stale and the TS tests decode/encode the same bytes and derive the same PDAs.
+- Indexer: failed-transaction refusals, resume, idempotency, paging, unavailable-transaction gap handling, link table maintenance, fill cursor, retry/backoff.
+- Copy engine: sizing, no double copy, refusal not retried, retry then success, missed then re-copy, reduce-only, builder accounts, per-follower sizing, reconciler drift cases.
+- Leaderboard: stats, exclusion rules, risk-adjusted order, flags, signed claim (bad signature, wrong wallet, replay, takeover), HTTP routes and error codes.
+- Agent: decisions, every guard code has an explanation and next step, refusals and network failures explained differently.
+- Not verified here: anything against a live RPC, the Phoenix HTTP API or a real signer (no network, no key).

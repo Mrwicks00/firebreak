@@ -36,3 +36,7 @@ echo "== build SBF =="
 cargo-build-sbf --manifest-path programs/guard/Cargo.toml
 echo "== test =="
 cargo test -p firebreak-guard -- "$@"
+if [ $# -eq 0 ] && command -v node >/dev/null; then
+  echo "== services (node $(node -v)) =="
+  (cd services && node --test --experimental-sqlite test/*.test.ts)
+fi

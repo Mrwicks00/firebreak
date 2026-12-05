@@ -1,0 +1,107 @@
+//! Golden fixtures shared with the TypeScript services (`services/test/fixtures/golden.json`).
+//! The Rust program is the source of truth: this test regenerates the JSON in memory and compares
+//! it with the committed file (run with `UPDATE_GOLDEN=1` to rewrite it). The TS tests decode the
+//! same bytes, so the two sides cannot drift apart silently.
+
+use borsh::to_vec;
+use guard::events::{self, *};
+use guard::ix::{follow, guarded_limit_order, guarded_market_order, register_operator};
+use phoenix_rise::ix::types::{SelfTradeBehavior, Side};
+use solana_pubkey::Pubkey;
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+fn k(n: u8) -> Key {
+    [n; 32]
+}
+
+fn render() -> String {
+    let id = Pubkey::new_from_array(guard::ID);
+    let pda = |seeds: &[&[u8]]| Pubkey::find_program_address(seeds, &id).0.to_string();
+    let (trader, caller, leader, operator) = (Pubkey::new_from_array(k(1)), Pubkey::new_from_array(k(2)), Pubkey::new_from_array(k(3)), Pubkey::new_from_array(k(4)));
+    let ev = [
+        ("order_allowed", events::encode(TAG_ORDER_ALLOWED, &OrderAllowed { trader: k(1), caller: k(2), market: 2, side: 1, base_lots: 25, price: 100_500, ts: 1_800_000_123 })),
+        ("order_refused", events::encode(TAG_ORDER_REFUSED, &OrderRefused { trader: k(1), caller: k(2), market: 0, code: 6006, ts: 1_800_000_124 })),
+        ("limits_changed", events::encode(TAG_LIMITS_CHANGED, &LimitsChanged { trader: k(1), ts: 5 })),
+        ("loosen_queued", events::encode(TAG_LOOSEN_QUEUED, &LoosenQueued { trader: k(1), kind: 5, ready_ts: 99 })),
+        ("followed", events::encode(TAG_FOLLOWED, &Followed { follower_trader: k(1), leader_trader: k(3), size_ratio_bps: 10_000, max_loss_quote: 1_000_000, start_equity: 10_000_000_000_000, leader_operator: k(4), fee_bps: 10, ts: 7 })),
+        ("unfollowed", events::encode(TAG_UNFOLLOWED, &Unfollowed { follower_trader: k(1), leader_trader: k(3), ts: 8 })),
+        ("paused", events::encode(TAG_PAUSED, &Paused { trader: k(1), paused: true, ts: 9 })),
+        ("revoked", events::encode(TAG_REVOKED, &Revoked { trader: k(1), ts: 10 })),
+        ("equity_snapshot", events::encode(TAG_EQUITY_SNAPSHOT, &EquitySnapshot { trader: k(1), equity: -42, window_start_ts: 11, ts: 12 })),
+        ("operator_registered", events::encode(TAG_OPERATOR_REGISTERED, &OperatorRegistered { operator: k(4), builder_code: k(5), fee_bps: 10, ts: 13 })),
+    ];
+    let market = guarded_market_order::Params {
+        side: Side::Ask,
+        price_in_ticks: Some(99_500),
+        num_base_lots: 25,
+        num_quote_lots: None,
+        min_base_lots_to_fill: 0,
+        min_quote_lots_to_fill: 0,
+        self_trade_behavior: SelfTradeBehavior::CancelProvide,
+        match_limit: Some(7),
+        client_order_id: 0x0102030405060708090a0b0c0d0e0f10,
+        last_valid_slot: None,
+        cancel_existing: true,
+        global_trader_index_count: 1,
+        active_trader_buffer_count: 2,
+    };
+    let limit = guarded_limit_order::Params {
+        side: Side::Bid,
+        price_in_ticks: 100_000,
+        num_base_lots: 10,
+        self_trade_behavior: SelfTradeBehavior::Abort,
+        match_limit: None,
+        client_order_id: 2,
+        last_valid_slot: Some(123),
+        cancel_existing: false,
+        global_trader_index_count: 1,
+        active_trader_buffer_count: 2,
+    };
+    let fol = follow::Params { global_trader_index_count: 1, active_trader_buffer_count: 2, leader_trader: k(3), size_ratio_bps: 2_500, max_loss_quote: 777, leader_operator: k(4) };
+    let reg = register_operator::Params { builder_code: k(5), fee_bps: 10, name: [b'x'; 32] };
+    let ixs = [
+        ("guarded_market_order", market_tag(guard::ix::GUARDED_MARKET_ORDER, &to_vec(&market).unwrap())),
+        ("guarded_limit_order", market_tag(guard::ix::GUARDED_LIMIT_ORDER, &to_vec(&limit).unwrap())),
+        ("follow", market_tag(guard::ix::FOLLOW, &to_vec(&fol).unwrap())),
+        ("register_operator", market_tag(guard::ix::REGISTER_OPERATOR, &to_vec(&reg).unwrap())),
+    ];
+    let phoenix: Pubkey = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih".parse().unwrap();
+    let phoenix_trader = Pubkey::find_program_address(&[b"trader", trader.as_ref(), &[0u8, 0u8]], &phoenix).0.to_string();
+    let phoenix_trader_sub = Pubkey::find_program_address(&[b"trader", trader.as_ref(), &[1u8, 3u8]], &phoenix).0.to_string();
+    let pdas = [
+        ("phoenix_trader_0_0", phoenix_trader),
+        ("phoenix_trader_1_3", phoenix_trader_sub),
+        ("guard", pda(&[guard::seeds::GUARD, trader.as_ref()])),
+        ("limits", pda(&[guard::seeds::LIMITS, trader.as_ref()])),
+        ("caller", pda(&[guard::seeds::CALLER, trader.as_ref(), caller.as_ref()])),
+        ("copy", pda(&[guard::seeds::COPY, trader.as_ref(), leader.as_ref()])),
+        ("operator", pda(&[guard::seeds::OPERATOR, operator.as_ref()])),
+    ];
+    let j = |items: Vec<(&str, String)>| items.iter().map(|(n, v)| format!("    \"{n}\": \"{v}\"")).collect::<Vec<_>>().join(",\n");
+    format!(
+        "{{\n  \"program_id\": \"{id}\",\n  \"keys\": {{ \"trader\": \"{trader}\", \"caller\": \"{caller}\", \"leader\": \"{leader}\", \"operator\": \"{operator}\" }},\n  \"events\": {{\n{}\n  }},\n  \"ix\": {{\n{}\n  }},\n  \"pdas\": {{\n{}\n  }}\n}}\n",
+        j(ev.iter().map(|(n, b)| (*n, hex(b))).collect()),
+        j(ixs.iter().map(|(n, b)| (*n, hex(b))).collect()),
+        j(pdas.iter().map(|(n, p)| (*n, p.clone())).collect()),
+    )
+}
+
+fn market_tag(tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut v = vec![tag];
+    v.extend_from_slice(body);
+    v
+}
+
+#[test]
+fn golden_fixtures_match_the_committed_file() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../services/test/fixtures/golden.json");
+    let fresh = render();
+    if std::env::var("UPDATE_GOLDEN").is_ok() {
+        std::fs::write(path, &fresh).unwrap();
+        return;
+    }
+    let committed = std::fs::read_to_string(path).expect("golden.json missing: run with UPDATE_GOLDEN=1");
+    assert_eq!(committed, fresh, "services/test/fixtures/golden.json is out of date (UPDATE_GOLDEN=1)");
+}

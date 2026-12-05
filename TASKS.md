@@ -46,10 +46,10 @@
 - [x] One operator key across multiple customer accounts, each with own limits (two-customer test).
 
 ## 7. Off-chain services
-- [ ] Indexer: Phoenix fills + guard events → Postgres.
-- [ ] Copy engine: fill → sized guarded orders, retries, reconciler.
-- [ ] Leaderboard API: stats, ranking rules, PDA → wallet mapping.
-- [ ] Sample agent that explains each order/refusal.
+- [x] Indexer: guard events + fills (via a `FillSource`) → SQLite (`services/indexer`). Phoenix HTTP/Helius fill adapter not built (no network here).
+- [x] Copy engine: fill → sized guarded orders, retries, reconciler (`services/copy-engine`); dry-run sender only, no live key wiring.
+- [x] Leaderboard API: stats, ranking rules, PDA → wallet mapping, signed leader claim (`services/leaderboard`).
+- [x] Sample agent that explains each order/refusal (`services/sample-agent`).
 
 ## 8. Escape hatch
 - [ ] Choose Squads v4 or Swig (policy can pin withdraw destination).

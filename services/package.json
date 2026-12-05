@@ -1,0 +1,10 @@
+{
+  "name": "firebreak-services",
+  "private": true,
+  "type": "module",
+  "description": "Off-chain services for Firebreak: indexer, copy engine, leaderboard API, sample agent. Zero npm dependencies; Node >= 24 (native TypeScript type stripping, node:sqlite).",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test --experimental-sqlite test/*.test.ts"
+  }
+}
