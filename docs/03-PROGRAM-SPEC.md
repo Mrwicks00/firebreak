@@ -18,8 +18,8 @@ struct Limits {
   version: u8,
   owner: Pubkey,                 // trader wallet or smart-account vault
   trader_account: Pubkey,
-  allowed_markets: [u64; 16],    // asset ids; 0 = empty slot; empty list = none allowed
-  max_base_lots_per_order: [u64;16], // per market
+  allowed_markets: [u64; 16],    // asset ids. A slot is occupied iff its max_base_lots_per_order > 0 (asset id 0 is a real market); no occupied slot = nothing allowed
+  max_base_lots_per_order: [u64;16], // per market; 0 = empty slot
   max_notional_usd: u64,         // per order, in quote lots
   max_position_notional_usd: u64,
   price_band_bps: u16,           // max deviation of limit/worst price vs mark
@@ -61,6 +61,17 @@ struct Operator { authority: Pubkey, builder_code: Pubkey, fee_bps: u16, name: [
 | `revoke` | owner | mark paused, close callers; owner then re-delegates Phoenix authority to self |
 | `snapshot_equity` | anyone | roll the loss window: read Hawkeye margin, reset window |
 
+## Section 3 implementation notes (2026-12-05)
+- Instruction data = 1-byte tag + borsh params (tags in `programs/guard/src/ix/mod.rs`). No 8-byte hashed discriminators (saves CU).
+- A refusal returns the error and logs an `OrderRefused` event; the failed tx reverts state, so `total_refused` can never be incremented on-chain. It is kept for layout stability and stays 0; count refusals from events.
+- Checks 5 (leverage) and the per-position notional cap run **after** the Phoenix CPI using Hawkeye `ViewMargin` + `ViewMarginForAsset`; a breach returns the error and the whole transaction (including the order) reverts. Leverage is the traded market's position value over account equity (other markets' exposure is not summed).
+- Loss window: starts unset (`window_start_ts = 0`); the first guarded order or `snapshot_equity` opens it. It rolls only when `loss_window_secs` have elapsed.
+- One pending change at a time. `tighten_limits` and `cancel_pending` clear it. Kinds: SET_MARKET(asset,cap), MAX_NOTIONAL, MAX_POSITION_NOTIONAL, PRICE_BAND, MAX_LEVERAGE, LOSS_BUDGET, LOSS_WINDOW (shorter = looser), WEEKEND_MODE, WEEKEND_MAX_LEV, COOLOFF (shorter = looser), LOOSEN_DELAY (shorter = looser), UNPAUSE.
+- `tighten_limits` takes a full new rule set and refuses (6011 LoosenNotReady) if any field is looser: use `queue_loosen`. Weekend strictness: off < reduced(2) < block(1).
+- Caller `max_notional_usd = 0` means no extra sub-cap; `expires_ts = 0` means no expiry.
+- Market orders must carry a price limit (else 6006). `guarded_reduce_only` forces Phoenix `OrderFlags::ReduceOnly` itself and skips checks 3-8; cancels and reduce-only stay allowed when paused.
+- Weekend (6009) and cool-off (6010) checks are wired in sections 4 and 9.
+
 ## Checks, in order (each refusal = error + event)
 1. Caller allowed and not expired (6002); account not paused (6003).
 2. Market in allowlist (6004).
@@ -87,6 +98,7 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 6010 | CoolOffActive |
 | 6011 | LoosenNotReady |
 | 6012 | BadGuardPda |
+| 6013 | MarkPriceStale (mark older than `MAX_MARK_AGE_SLOTS`, so the band cannot be verified) |
 | 7001 | CopyMaxLossHit |
 | 7002 | CopyLinkInactive |
 | 8001 | EscapeNotAuthorized |

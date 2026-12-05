@@ -10,6 +10,8 @@
 //! `scripts/ci.sh` sets all of it.
 #![allow(dead_code)]
 
+pub mod client;
+
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -138,7 +140,7 @@ pub fn assert_logs_contain(logs: &[String], needle: &str) {
     );
 }
 
-fn market_account_metas(
+pub fn market_account_metas(
     context: &SdkLocalnetContext,
     actor: &FixtureActor,
     market: &FixtureMarket,
@@ -161,7 +163,7 @@ fn market_account_metas(
     accounts
 }
 
-fn dynamic_account_metas(context: &SdkLocalnetContext) -> Vec<AccountMeta> {
+pub fn dynamic_account_metas(context: &SdkLocalnetContext) -> Vec<AccountMeta> {
     parse_pubkeys(&context.fixture.addresses.global_trader_index)
         .into_iter()
         .chain(parse_pubkeys(
@@ -171,7 +173,7 @@ fn dynamic_account_metas(context: &SdkLocalnetContext) -> Vec<AccountMeta> {
         .collect()
 }
 
-fn global_trader_index_count(context: &SdkLocalnetContext) -> u8 {
+pub fn global_trader_index_count(context: &SdkLocalnetContext) -> u8 {
     context
         .fixture
         .addresses
@@ -181,7 +183,7 @@ fn global_trader_index_count(context: &SdkLocalnetContext) -> u8 {
         .expect("fixture global trader index count should fit in u8")
 }
 
-fn active_trader_buffer_count(context: &SdkLocalnetContext) -> u8 {
+pub fn active_trader_buffer_count(context: &SdkLocalnetContext) -> u8 {
     context
         .fixture
         .addresses

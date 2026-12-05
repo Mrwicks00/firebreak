@@ -1,0 +1,39 @@
+//! One instruction per file. Wire format: 1-byte tag, then borsh params.
+
+pub mod apply_pending;
+pub mod cancel_pending;
+pub mod init_limits;
+pub mod pause;
+pub mod queue_loosen;
+pub mod register_caller;
+pub mod remove_caller;
+pub mod revoke;
+pub mod tighten_limits;
+pub mod unpause;
+
+pub const INIT_LIMITS: u8 = 0;
+pub const TIGHTEN_LIMITS: u8 = 1;
+pub const QUEUE_LOOSEN: u8 = 2;
+pub const CANCEL_PENDING: u8 = 3;
+pub const APPLY_PENDING: u8 = 4;
+pub const REGISTER_CALLER: u8 = 5;
+pub const REMOVE_CALLER: u8 = 6;
+pub const GUARDED_MARKET_ORDER: u8 = 7;
+pub const GUARDED_LIMIT_ORDER: u8 = 8;
+pub const GUARDED_CANCEL: u8 = 9;
+pub const GUARDED_REDUCE_ONLY: u8 = 10;
+pub const PAUSE: u8 = 11;
+pub const UNPAUSE: u8 = 12;
+pub const REVOKE: u8 = 13;
+pub const SNAPSHOT_EQUITY: u8 = 14;
+
+use borsh::BorshDeserialize;
+use pinocchio::msg;
+use pinocchio::program_error::ProgramError;
+
+pub(crate) fn parse<T: BorshDeserialize>(data: &[u8]) -> Result<T, ProgramError> {
+    T::try_from_slice(data).map_err(|_| {
+        msg!("guard: invalid instruction params");
+        ProgramError::InvalidInstructionData
+    })
+}

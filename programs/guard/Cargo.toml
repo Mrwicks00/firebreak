@@ -31,6 +31,9 @@ phoenix-rise = { path = "../../third_party/rise-public/rust/sdk", default-featur
   "core",
 ] }
 phoenix-rise-litesvm-test = { path = "../../third_party/rise-public/rust/litesvm-test" }
+base64 = "0.22"
+litesvm = "=0.16.0"
+solana-clock = "3.1"
 solana-compute-budget-interface = "3.0"
 solana-instruction = { version = "3.4", default-features = false, features = [
   "std",

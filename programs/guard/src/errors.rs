@@ -18,13 +18,14 @@ pub enum GuardError {
     CoolOffActive = 6010,
     LoosenNotReady = 6011,
     BadGuardPda = 6012,
+    MarkPriceStale = 6013,
     CopyMaxLossHit = 7001,
     CopyLinkInactive = 7002,
     EscapeNotAuthorized = 8001,
 }
 
 impl GuardError {
-    pub const ALL: [GuardError; 15] = [
+    pub const ALL: [GuardError; 16] = [
         Self::OverSizeCap,
         Self::CallerNotAllowed,
         Self::Paused,
@@ -37,6 +38,7 @@ impl GuardError {
         Self::CoolOffActive,
         Self::LoosenNotReady,
         Self::BadGuardPda,
+        Self::MarkPriceStale,
         Self::CopyMaxLossHit,
         Self::CopyLinkInactive,
         Self::EscapeNotAuthorized,
@@ -60,6 +62,7 @@ impl GuardError {
             Self::CoolOffActive => "CoolOffActive",
             Self::LoosenNotReady => "LoosenNotReady",
             Self::BadGuardPda => "BadGuardPda",
+            Self::MarkPriceStale => "MarkPriceStale",
             Self::CopyMaxLossHit => "CopyMaxLossHit",
             Self::CopyLinkInactive => "CopyLinkInactive",
             Self::EscapeNotAuthorized => "EscapeNotAuthorized",
