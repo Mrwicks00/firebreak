@@ -97,7 +97,8 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 ## Builder fee passthrough
 Operator/copy orders go through Flight builder accounts (see `close-position-and-withdraw` example's `_with_builders` variant). The guard passes the operator's/leader's builder code untouched and never takes a fee itself.
 
-## To verify while building (from `13-RISKS`)
-- Source of mark price inside a CPI (Hawkeye margin return data vs market spline/oracle account).
-- Limit order + cancel via PDA authority (gate tested market orders only).
-- Compute budget for checks + CPI + Hawkeye read in one tx.
+## Verified while building (section 1, 2026-12-05; details in `10-TESTING.md`)
+- Mark price inside a CPI: Hawkeye `ViewBbo` return data (`mark_price_ticks`, `index_price_ticks`, last-updated slots, best bid/ask). Use the slot for staleness.
+- Limit order + cancel via PDA authority: both work and are tested.
+- Compute for checks + Hawkeye reads + CPI: 211,808 CU worst-case prototype path (limit 1.4M).
+- Errors are enforced against the table above by `programs/guard/tests/spec.rs` (it parses this file).

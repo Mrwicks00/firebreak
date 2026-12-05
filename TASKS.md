@@ -16,9 +16,9 @@
 - [x] Measure compute for check + Hawkeye read + CPI: 211,808 CU full path (see docs/10-TESTING.md).
 
 ## 2. Project scaffold
-- [ ] New repo; `programs/guard` (Pinocchio, `phoenix-rise` cpi), LiteSVM test harness copied from Rise example (declare source).
-- [ ] `seeds.rs`, `errors.rs` (codes from spec), `events.rs`, `state.rs`.
-- [ ] CI script: build SBF + run tests with cached Phoenix binaries.
+- [x] Repo = this folder (git, `main`); `programs/guard` (Pinocchio, `phoenix-rise` cpi via `third_party/rise-public`@eee611d); LiteSVM harness adapted from the Rise example (source declared in `tests/common/mod.rs`).
+- [x] `seeds.rs`, `errors.rs` (codes parsed from docs/03 by a test; price band = 6006, Paused = 6003), `events.rs`, `state.rs`.
+- [x] CI script: `scripts/ci.sh` (build SBF + tests, repo-local Phoenix binary cache, `HELIUS_RPC_URL` for refresh).
 
 ## 3. Guard core (single owner)
 - [ ] `init_limits`, `tighten_limits`, `queue_loosen`, `apply_pending`.

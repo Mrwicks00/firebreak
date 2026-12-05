@@ -1,0 +1,48 @@
+[package]
+edition      = "2024"
+name         = "firebreak-guard"
+publish      = false
+rust-version = "1.89.0"
+version      = "0.1.0"
+
+[lib]
+name       = "guard"
+crate-type = ["cdylib", "lib"]
+test       = false
+
+[dependencies]
+borsh = { version = "1.7", features = ["derive"] }
+borsh-derive = "1.7"
+indexmap = "=2.14.2"
+phoenix-rise = { path = "../../third_party/rise-public/rust/sdk", default-features = false, features = [
+  "cpi",
+] }
+pinocchio = "0.9.3"
+pinocchio-pubkey = "0.3.0"
+proc-macro-crate = "=3.4.0"
+sha2 = "0.10"
+sha2-const-stable = "0.1"
+solana-pubkey = { version = "4.2", features = ["curve25519"] }
+toml_parser = "=1.0.6"
+zeroize = "=1.8.2"
+
+[dev-dependencies]
+phoenix-rise = { path = "../../third_party/rise-public/rust/sdk", default-features = false, features = [
+  "core",
+] }
+phoenix-rise-litesvm-test = { path = "../../third_party/rise-public/rust/litesvm-test" }
+solana-compute-budget-interface = "3.0"
+solana-instruction = { version = "3.4", default-features = false, features = [
+  "std",
+] }
+solana-pubkey = { version = "4.2", features = ["curve25519"] }
+solana-transaction-error = "3.3"
+
+[profile.ci]
+inherits = "dev"
+# Full debug in CI builds is unnecessary and makes cache artifacts large.
+debug = "line-tables-only"
+
+[lints.rust.unexpected_cfgs]
+check-cfg = ['cfg(target_os, values("solana"))']
+level     = "allow"

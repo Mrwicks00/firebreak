@@ -1,0 +1,118 @@
+//! Account state, as in docs/03 "State". All structs are fixed-size under borsh, so each
+//! account's size is a constant (`LEN`), checked by a unit test against the real encoding.
+
+use borsh::{BorshDeserialize, BorshSerialize};
+
+use crate::events::Key;
+
+pub const VERSION: u8 = 1;
+pub const MAX_MARKETS: usize = 16;
+
+/// `PendingChange.kind`
+pub const CHANGE_NONE: u8 = 0;
+
+pub const WEEKEND_OFF: u8 = 0;
+pub const WEEKEND_BLOCK: u8 = 1;
+pub const WEEKEND_REDUCED: u8 = 2;
+
+pub const ROLE_AGENT: u8 = 0;
+pub const ROLE_OPERATOR: u8 = 1;
+pub const ROLE_COPY_ENGINE: u8 = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct PendingChange {
+    pub kind: u8,
+    pub value: [u8; 64],
+    pub ready_ts: i64,
+}
+
+impl Default for PendingChange {
+    fn default() -> Self {
+        Self { kind: CHANGE_NONE, value: [0; 64], ready_ts: 0 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct Limits {
+    pub version: u8,
+    pub owner: Key,
+    pub trader_account: Key,
+    /// Asset ids; 0 = empty slot. An empty list allows nothing.
+    pub allowed_markets: [u64; MAX_MARKETS],
+    pub max_base_lots_per_order: [u64; MAX_MARKETS],
+    pub max_notional_usd: u64,
+    pub max_position_notional_usd: u64,
+    pub price_band_bps: u16,
+    pub max_leverage_x100: u16,
+    pub daily_loss_budget_quote: u64,
+    pub loss_window_secs: u32,
+    pub window_start_ts: i64,
+    pub window_start_equity: i64,
+    pub weekend_mode: u8,
+    pub weekend_max_leverage_x100: u16,
+    pub cooloff_after_liq_secs: u32,
+    pub cooloff_until_ts: i64,
+    pub pending: PendingChange,
+    pub loosen_delay_secs: u32,
+    pub paused: u8,
+    pub total_allowed: u64,
+    pub total_refused: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct Caller {
+    pub key: Key,
+    pub role: u8,
+    pub max_notional_usd: u64,
+    pub expires_ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct CopyLink {
+    pub follower_trader: Key,
+    pub leader_trader: Key,
+    pub size_ratio_bps: u16,
+    pub max_loss_quote: u64,
+    pub start_equity: i64,
+    pub active: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct Operator {
+    pub authority: Key,
+    pub builder_code: Key,
+    pub fee_bps: u16,
+    pub name: [u8; 32],
+}
+
+impl Limits {
+    pub const LEN: usize = 1 + 32 + 32 + 8 * 16 * 2 + 8 + 8 + 2 + 2 + 8 + 4 + 8 + 8 + 1 + 2 + 4 + 8
+        + (1 + 64 + 8) + 4 + 1 + 8 + 8;
+}
+impl Caller {
+    pub const LEN: usize = 32 + 1 + 8 + 8;
+}
+impl CopyLink {
+    pub const LEN: usize = 32 + 32 + 2 + 8 + 8 + 1;
+}
+impl Operator {
+    pub const LEN: usize = 32 + 32 + 2 + 32;
+}
+
+/// Decode an account's data (`LEN` bytes, exact) into a state struct.
+pub fn load<T: BorshDeserialize>(data: &[u8], len: usize) -> Result<T, pinocchio::program_error::ProgramError> {
+    if data.len() < len {
+        return Err(pinocchio::program_error::ProgramError::InvalidAccountData);
+    }
+    T::try_from_slice(&data[..len]).map_err(|_| pinocchio::program_error::ProgramError::InvalidAccountData)
+}
+
+/// Encode a state struct into an account's data buffer.
+pub fn store<T: BorshSerialize>(value: &T, data: &mut [u8]) -> Result<(), pinocchio::program_error::ProgramError> {
+    let bytes = borsh::to_vec(value).map_err(|_| pinocchio::program_error::ProgramError::InvalidAccountData)?;
+    if data.len() < bytes.len() {
+        return Err(pinocchio::program_error::ProgramError::AccountDataTooSmall);
+    }
+    data[..bytes.len()].copy_from_slice(&bytes);
+    Ok(())
+}

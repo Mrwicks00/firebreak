@@ -1,0 +1,74 @@
+//! Error codes, exactly as in docs/03 "Errors". 6000+ guard, 7000+ copy, 8000+ escape hatch.
+//! Changing a number here is a spec change: update docs/03 and the tests together.
+
+use pinocchio::program_error::ProgramError;
+
+#[repr(u32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardError {
+    OverSizeCap = 6001,
+    CallerNotAllowed = 6002,
+    Paused = 6003,
+    MarketNotAllowed = 6004,
+    OverNotional = 6005,
+    OutsidePriceBand = 6006,
+    OverLeverage = 6007,
+    LossBudgetHit = 6008,
+    WeekendRiskBlocked = 6009,
+    CoolOffActive = 6010,
+    LoosenNotReady = 6011,
+    BadGuardPda = 6012,
+    CopyMaxLossHit = 7001,
+    CopyLinkInactive = 7002,
+    EscapeNotAuthorized = 8001,
+}
+
+impl GuardError {
+    pub const ALL: [GuardError; 15] = [
+        Self::OverSizeCap,
+        Self::CallerNotAllowed,
+        Self::Paused,
+        Self::MarketNotAllowed,
+        Self::OverNotional,
+        Self::OutsidePriceBand,
+        Self::OverLeverage,
+        Self::LossBudgetHit,
+        Self::WeekendRiskBlocked,
+        Self::CoolOffActive,
+        Self::LoosenNotReady,
+        Self::BadGuardPda,
+        Self::CopyMaxLossHit,
+        Self::CopyLinkInactive,
+        Self::EscapeNotAuthorized,
+    ];
+
+    pub const fn code(self) -> u32 {
+        self as u32
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::OverSizeCap => "OverSizeCap",
+            Self::CallerNotAllowed => "CallerNotAllowed",
+            Self::Paused => "Paused",
+            Self::MarketNotAllowed => "MarketNotAllowed",
+            Self::OverNotional => "OverNotional",
+            Self::OutsidePriceBand => "OutsidePriceBand",
+            Self::OverLeverage => "OverLeverage",
+            Self::LossBudgetHit => "LossBudgetHit",
+            Self::WeekendRiskBlocked => "WeekendRiskBlocked",
+            Self::CoolOffActive => "CoolOffActive",
+            Self::LoosenNotReady => "LoosenNotReady",
+            Self::BadGuardPda => "BadGuardPda",
+            Self::CopyMaxLossHit => "CopyMaxLossHit",
+            Self::CopyLinkInactive => "CopyLinkInactive",
+            Self::EscapeNotAuthorized => "EscapeNotAuthorized",
+        }
+    }
+}
+
+impl From<GuardError> for ProgramError {
+    fn from(e: GuardError) -> Self {
+        ProgramError::Custom(e.code())
+    }
+}

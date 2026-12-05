@@ -1,6 +1,6 @@
 diff --git a/programs/example-program/src/guarded.rs b/programs/example-program/src/guarded.rs
 new file mode 100644
-index 0000000..e2f8e75
+index 0000000..4d18b8a
 --- /dev/null
 +++ b/programs/example-program/src/guarded.rs
 @@ -0,0 +1,331 @@
@@ -230,7 +230,7 @@ index 0000000..e2f8e75
 +}
 +
 +/// Error: order price outside the band around Phoenix's mark price.
-+pub const ERR_OUTSIDE_PRICE_BAND: u32 = 6003;
++pub const ERR_OUTSIDE_PRICE_BAND: u32 = 6006;
 +
 +/// Read mark/index price and last-updated slots through Hawkeye `ViewBbo`
 +/// (CPI return data). This is the on-chain mark-price source for the guard.
@@ -467,7 +467,7 @@ index dc70a10..20c5e28 100644
 +}
 diff --git a/programs/example-program/tests/guard_gate.rs b/programs/example-program/tests/guard_gate.rs
 new file mode 100644
-index 0000000..daa5128
+index 0000000..bf80d23
 --- /dev/null
 +++ b/programs/example-program/tests/guard_gate.rs
 @@ -0,0 +1,363 @@
@@ -497,7 +497,7 @@ index 0000000..daa5128
 +use solana_transaction_error::TransactionError;
 +
 +const OVER_SIZE_CAP: u32 = 6001;
-+const ERR_OUTSIDE_PRICE_BAND: u32 = 6003;
++const ERR_OUTSIDE_PRICE_BAND: u32 = 6006;
 +
 +fn guard_pda(trader_account: &Pubkey, program_id: &Pubkey) -> Pubkey {
 +    Pubkey::find_program_address(&[b"guard", trader_account.as_ref()], program_id).0
@@ -810,7 +810,7 @@ index 0000000..daa5128
 +        Instruction { program_id: base.program_id, accounts, data }
 +    };
 +
-+    // Far outside a 5% band around a ~$100k mark: refused by the guard (6003).
++    // Far outside a 5% band around a ~$100k mark: refused by the guard (6006).
 +    let refused = context
 +        .try_send_instructions_with_metadata(
 +            with_compute_budget(full(market.price_usd_to_ticks(120_000.0, quote_decimals))),
