@@ -436,3 +436,64 @@ pub fn read_link(ctx: &SdkLocalnetContext, follower: &Pubkey, leader: &Pubkey) -
     assert_eq!(acct.owner, guard_id());
     Some(guard::state::load(&acct.data, guard::state::CopyLink::LEN).unwrap())
 }
+
+// ---------- operator mode ----------
+
+pub const OP_CAP_BPS: u64 = 100;
+
+pub fn operator_pda(operator: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[guard::seeds::OPERATOR, operator.as_ref()], &guard_id()).0
+}
+
+/// Quote-lot collateral recorded in a Phoenix trader account (fees move this).
+pub fn collateral_of(ctx: &SdkLocalnetContext, trader: &Pubkey) -> i64 {
+    use phoenix_rise::accounts::trader::TraderHeader;
+    let acct = ctx.svm.get_account(trader).expect("trader account");
+    TraderHeader::try_from_account_bytes(&acct.data).unwrap().state().quote_lot_collateral.as_inner()
+}
+
+pub fn register_operator_ix(operator: &Pubkey, builder_code: &Pubkey, fee_bps: u16) -> Instruction {
+    let mut name = [0u8; 32];
+    name[..8].copy_from_slice(b"operator");
+    ixn(
+        vec![
+            AccountMeta::new(*operator, true),
+            AccountMeta::new(operator_pda(operator), false),
+            AccountMeta::new_readonly(Pubkey::default(), false),
+        ],
+        data(ix::REGISTER_OPERATOR, &ix::register_operator::Params { builder_code: builder_code.to_bytes(), fee_bps, name }),
+    )
+}
+
+/// The 8 trailing accounts of an operator order that earns a builder fee.
+pub fn builder_extras(ctx: &SdkLocalnetContext, operator: &Pubkey, builder: &phoenix_rise_litesvm_test::FixtureActor) -> Vec<AccountMeta> {
+    use phoenix_rise::ix::flight::*;
+    let bauth: Pubkey = builder.pubkey.parse().unwrap();
+    let btrader: Pubkey = builder.trader_account.parse().unwrap();
+    let root: Pubkey = ctx.metadata().unwrap().keys().current_authorities.root_authority.parse().unwrap();
+    vec![
+        AccountMeta::new_readonly(operator_pda(operator), false),
+        AccountMeta::new_readonly(FLIGHT_PROGRAM_ID, false),
+        AccountMeta::new_readonly(get_flight_global_state_address().unwrap(), false),
+        AccountMeta::new_readonly(bauth, false),
+        AccountMeta::new(btrader, false),
+        AccountMeta::new_readonly(get_flight_builder_state_address(&bauth).unwrap(), false),
+        AccountMeta::new_readonly(get_flight_collateral_transfer_authority_address().unwrap(), false),
+        AccountMeta::new(get_flight_authorized_collateral_transfer_permission_address(&root).unwrap(), false),
+    ]
+}
+
+/// Grant Flight's collateral-transfer authority Phoenix's collateral permission (bit 15), as the
+/// SDK builder fixture does; the default fixture used here does not have it.
+pub fn grant_flight_permission(ctx: &mut SdkLocalnetContext) {
+    use phoenix_rise::ix::admin::{ExchangeAdminBuilder, PermissionConfig};
+    let payer = ctx.signer_pubkey("payer");
+    let admin = ExchangeAdminBuilder::new(payer);
+    let fa = phoenix_rise::ix::flight::get_flight_collateral_transfer_authority_address().unwrap();
+    let create = admin.create_permission(payer, fa).unwrap();
+    ctx.send_instructions(vec![create.into()], "payer", "flight-permission-create");
+    let set = admin
+        .set_permission(fa, PermissionConfig { permission: 1u64 << 15, expires_at_timestamp: None, allowed_signer_actions: None })
+        .unwrap();
+    ctx.send_instructions(vec![set.into()], "payer", "flight-permission-set");
+}

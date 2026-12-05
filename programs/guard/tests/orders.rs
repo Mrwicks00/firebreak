@@ -739,7 +739,7 @@ fn follow_refuses_bad_terms_strangers_and_a_short_loosen_delay() {
     let leader = Pubkey::new_unique();
     // loosen delay is still 24h from the test rules: followers need 72h
     let f = follow_ix(&e.ctx, "taker0", "BTC", &o, &leader, 10_000, 1_000);
-    assert!(e.send(f).is_err(), "24h loosen delay is too short for a follower");
+    assert_eq!(ix_error(&e.send(f)), Some(custom(6014)), "24h loosen delay is too short for a follower");
     e.tighten(|r| r.loosen_delay_secs = FOLLOWER_DELAY);
     for (who, ratio, loss, ldr) in [
         (o, 0u16, 1_000u64, leader),
@@ -830,4 +830,142 @@ fn copy_max_loss_allows_orders_while_the_loss_is_inside_the_limit() {
     c.order(Side::Bid, LOTS, PX, Some(link)).unwrap();
     move_btc(&mut c.e, 99_000.0); // ~2.5M of loss, under 10M
     c.order(Side::Bid, 1, 99_500, Some(link)).expect("inside the max loss");
+}
+
+// ---------- operator mode (section 6) ----------
+
+const FEE_BPS: u16 = 10;
+
+struct Op {
+    e: Env,
+    operator: Pubkey,
+    builder: phoenix_rise_litesvm_test::FixtureActor,
+}
+
+/// Customer account + an operator key allowlisted as an ROLE_OPERATOR caller, with a registered
+/// Flight builder (`orderbookTrader`) and an operator registration charging `FEE_BPS`.
+fn op_env() -> Option<Op> {
+    let mut e = env()?;
+    let builder = e.ctx.try_setup_flight_builder("orderbookTrader", OP_CAP_BPS, FEE_BPS as u64).expect("flight builder");
+    grant_flight_permission(&mut e.ctx);
+    let operator = e.ctx.add_signer("operator", 5_000_000_000);
+    let (o, t) = (e.owner, e.trader);
+    e.send(register_caller_ix(&o, &t, &operator, ROLE_OPERATOR, 0, 0)).unwrap();
+    let bauth: Pubkey = builder.pubkey.parse().unwrap();
+    e.send(register_operator_ix(&operator, &bauth, FEE_BPS)).expect("register_operator");
+    Some(Op { e, operator, builder })
+}
+
+impl Op {
+    fn btrader(&self) -> Pubkey {
+        self.builder.trader_account.parse().unwrap()
+    }
+    fn order(&mut self, side: Side, lots: u64, px: u64, with_builder: bool) -> Res {
+        let p = market_params(&self.e.ctx, side, Some(px), lots);
+        let mut ix = market_order_ix(&self.e.ctx, "taker0", "BTC", &self.operator, p);
+        if with_builder {
+            ix.accounts.extend(builder_extras(&self.e.ctx, &self.operator, &self.builder));
+        }
+        self.e.send(ix)
+    }
+}
+
+#[test]
+fn register_operator_stores_terms_emits_event_and_is_immutable() {
+    let Some(mut o) = op_env() else { return };
+    let acct = o.e.ctx.svm.get_account(&operator_pda(&o.operator)).expect("operator pda");
+    assert_eq!(acct.owner, guard_id());
+    let op: guard::state::Operator = guard::state::load(&acct.data, guard::state::Operator::LEN).unwrap();
+    assert_eq!((op.authority, op.fee_bps), (o.operator.to_bytes(), FEE_BPS));
+    assert_eq!(op.builder_code, o.builder.pubkey.parse::<Pubkey>().unwrap().to_bytes());
+    // no way to change the fee: registering again fails
+    let again = register_operator_ix(&o.operator.clone(), &Pubkey::new_unique(), 1);
+    assert!(o.e.send(again).is_err(), "registration is immutable");
+}
+
+#[test]
+fn register_operator_refuses_a_fee_above_the_maximum() {
+    let Some(mut e) = env() else { return };
+    let op = e.ctx.add_signer("greedy", 5_000_000_000);
+    assert!(e.send(register_operator_ix(&op, &Pubkey::new_unique(), 101)).is_err());
+    e.send(register_operator_ix(&op, &Pubkey::new_unique(), 100)).expect("100 bps is the boundary");
+}
+
+#[test]
+fn operator_order_without_builder_accounts_pays_no_fee() {
+    let Some(mut o) = op_env() else { return };
+    let before = collateral_of(&o.e.ctx, &o.btrader());
+    o.order(Side::Bid, LOTS, PX, false).expect("plain operator order");
+    assert_eq!(collateral_of(&o.e.ctx, &o.btrader()), before, "builder earned nothing");
+}
+
+#[test]
+fn operator_order_with_builder_pays_the_fee_to_the_builder_and_is_still_guarded() {
+    let Some(mut o) = op_env() else { return };
+    let (before_b, before_c) = (collateral_of(&o.e.ctx, &o.btrader()), collateral_of(&o.e.ctx, &o.e.trader));
+    let m = o.order(Side::Bid, LOTS, PX, true).expect("operator order through Flight");
+    let ev: OrderAllowed = decode(&events_with_tag(&m.logs, TAG_ORDER_ALLOWED)[0]);
+    assert_eq!(ev.caller, o.operator.to_bytes());
+    let earned = collateral_of(&o.e.ctx, &o.btrader()) - before_b;
+    assert!(earned > 0, "builder earned a fee, got {earned}");
+    // fee = 10 bps of the traded notional (251_250_000 quote lots at most), well under the cap
+    assert!(earned as u128 <= 251_250_000u128 * FEE_BPS as u128 / 10_000, "fee within the registered rate: {earned}");
+    assert!(collateral_of(&o.e.ctx, &o.e.trader) <= before_c, "the customer paid it");
+    // guard limits still apply on this path: 31 lots exceeds the 30-lot cap
+    let r = o.order(Side::Bid, 31, PX, true);
+    assert_eq!(ix_error(&r), Some(custom(6001)));
+}
+
+#[test]
+fn operator_builder_accounts_are_validated() {
+    let Some(mut o) = op_env() else { return };
+    // another builder than the one registered
+    let other = o.e.ctx.actor("splineTrader");
+    let p = market_params(&o.e.ctx, Side::Bid, Some(PX), 1);
+    let mut ix = market_order_ix(&o.e.ctx, "taker0", "BTC", &o.operator, p);
+    ix.accounts.extend(builder_extras(&o.e.ctx, &o.operator, &other));
+    assert!(o.e.send(ix).is_err(), "builder authority must match the operator's registration");
+    // wrong operator registration (somebody else's) with the right builder
+    let p = market_params(&o.e.ctx, Side::Bid, Some(PX), 1);
+    let mut ix = market_order_ix(&o.e.ctx, "taker0", "BTC", &o.operator, p);
+    let mut extras = builder_extras(&o.e.ctx, &o.operator, &o.builder);
+    extras[0] = solana_instruction::AccountMeta::new_readonly(Pubkey::new_unique(), false);
+    ix.accounts.extend(extras);
+    assert!(o.e.send(ix).is_err());
+    // wrong account count
+    let p = market_params(&o.e.ctx, Side::Bid, Some(PX), 1);
+    let mut ix = market_order_ix(&o.e.ctx, "taker0", "BTC", &o.operator, p);
+    ix.accounts.extend(builder_extras(&o.e.ctx, &o.operator, &o.builder).into_iter().take(5));
+    assert!(o.e.send(ix).is_err());
+}
+
+#[test]
+fn one_operator_key_serves_two_customers_each_under_their_own_limits() {
+    let Some(mut o) = op_env() else { return };
+    // second customer: taker1, its own limits (10-lot cap), operator allowlisted separately
+    let c2_owner = o.e.ctx.actor_pubkey("taker1");
+    let c2_trader = o.e.ctx.actor_trader("taker1");
+    o.e.ctx.svm.airdrop(&c2_owner, 10_000_000_000).unwrap();
+    let btc = o.e.btc;
+    let r2 = rules(&[(btc, 10)]);
+    o.e.send(init_limits_ix(&c2_owner, &c2_trader, r2)).expect("init customer 2");
+    let op = o.operator;
+    o.e.send(register_caller_ix(&c2_owner, &c2_trader, &op, ROLE_OPERATOR, 0, 0)).unwrap();
+    delegate_to_guard(&mut o.e.ctx, "taker1");
+    let bq = |o: &mut Op, actor: &str, lots: u64| {
+        let p = market_params(&o.e.ctx, Side::Bid, Some(PX), lots);
+        let mut ix = market_order_ix(&o.e.ctx, actor, "BTC", &o.operator, p);
+        ix.accounts.extend(builder_extras(&o.e.ctx, &o.operator, &o.builder));
+        o.e.send(ix)
+    };
+    bq(&mut o, "taker0", 20).expect("customer 1 allows 30 lots");
+    bq(&mut o, "taker1", 10).expect("customer 2 allows 10 lots");
+    let r = bq(&mut o, "taker1", 11);
+    assert_eq!(ix_error(&r), Some(custom(6001)), "customer 2's tighter cap applies to the same operator key");
+    // customer 1 revokes the operator; customer 2 is unaffected
+    let (o1, t1) = (o.e.owner, o.e.trader);
+    o.e.send(remove_caller_ix(&o1, &t1, &op)).unwrap();
+    let r = bq(&mut o, "taker0", 1);
+    assert_eq!(ix_error(&r), Some(custom(6002)));
+    bq(&mut o, "taker1", 1).expect("customer 2 still served");
 }

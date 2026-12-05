@@ -41,9 +41,9 @@
 - [x] Max-loss check (7001) on copy-engine caller orders; missing/closed link = 7002.
 
 ## 6. Operator mode
-- [ ] `register_operator` with builder code + fee.
-- [ ] Builder fee passthrough on guarded orders (Flight accounts).
-- [ ] One operator key across multiple customer accounts, each with own limits (test with two customers).
+- [x] `register_operator` with builder code + fee (immutable, fee <= 100 bps).
+- [x] Builder fee passthrough on guarded orders (Flight proxy, fee override = operator's registered fee).
+- [x] One operator key across multiple customer accounts, each with own limits (two-customer test).
 
 ## 7. Off-chain services
 - [ ] Indexer: Phoenix fills + guard events → Postgres.

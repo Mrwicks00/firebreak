@@ -26,10 +26,10 @@ pub struct Params {
 
 pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let p: Params = super::parse(data)?;
-    let ctx = Ctx::load_n(accounts, p.global_trader_index_count, p.active_trader_buffer_count, 1)?;
+    let ctx = Ctx::load_n(accounts, p.global_trader_index_count, p.active_trader_buffer_count, crate::builder::BUILDER_EXTRA_ACCOUNTS)?;
     let order = Order { side: p.side as u8, base_lots: p.num_base_lots, price_ticks: Some(p.price_in_ticks) };
-    run_guarded(&ctx, &order, |c| {
-        c.place_limit(PlaceLimitOrderArgs {
+    run_guarded(&ctx, &order, |c, b| {
+        let args = PlaceLimitOrderArgs {
             side: p.side,
             price_in_ticks: p.price_in_ticks,
             num_base_lots: p.num_base_lots,
@@ -39,7 +39,11 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
             last_valid_slot: p.last_valid_slot,
             order_flags: FLAGS_NONE,
             cancel_existing: p.cancel_existing,
-        })?;
+        };
+        match b {
+            Some(b) => c.place_limit_via(b, args)?,
+            None => c.place_limit(args)?,
+        }
         log_matching_response("guarded-limit", c.phoenix_program);
         Ok(())
     })

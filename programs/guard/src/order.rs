@@ -8,13 +8,14 @@
 use pinocchio::program_error::ProgramError;
 use pinocchio::msg;
 
+use crate::builder::{self, Builder};
 use crate::auth::{Authorized, authorize};
 use crate::checks::{self, PreTrade};
 use crate::errors::GuardError;
 use crate::events::{self, OrderAllowed, OrderRefused, TAG_ORDER_ALLOWED, TAG_ORDER_REFUSED};
 use crate::phoenix::Ctx;
 use crate::seeds::COPY;
-use crate::state::{self, CopyLink, Limits, ROLE_COPY_ENGINE};
+use crate::state::{self, CopyLink, Limits, ROLE_COPY_ENGINE, ROLE_OPERATOR};
 use crate::util::*;
 
 /// What the instruction wants to do, already reduced to the fields the checks need.
@@ -79,7 +80,7 @@ fn load_active_link(ctx: &Ctx) -> Result<CopyLink, GuardError> {
 pub fn run_guarded(
     ctx: &Ctx,
     order: &Order,
-    place: impl FnOnce(&Ctx) -> Result<(), ProgramError>,
+    place: impl FnOnce(&Ctx, Option<&Builder>) -> Result<(), ProgramError>,
 ) -> Result<(), ProgramError> {
     let mut limits = load_bound_limits(ctx)?;
     let (now, slot) = clock()?;
@@ -98,6 +99,9 @@ pub fn run_guarded(
     } else {
         None
     };
+
+    // An operator caller may attach its Flight builder accounts (fee passthrough).
+    let builder = if auth.role == ROLE_OPERATOR { builder::load(ctx, &caller)? } else { None };
 
     // Stage 1: nothing read from the chain yet.
     let mut pre = PreTrade {
@@ -143,7 +147,7 @@ pub fn run_guarded(
         return Err(refuse_with(&limits, e));
     }
 
-    place(ctx)?;
+    place(ctx, builder.as_ref())?;
 
     let after = ctx.view_margin()?;
     let position = ctx.view_asset(asset_id as u32)?;

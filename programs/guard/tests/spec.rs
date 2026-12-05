@@ -139,9 +139,9 @@ impl<T: borsh::BorshDeserialize> Decode for T {}
 fn event_tags_are_unique_and_stable() {
     let tags = [
         TAG_ORDER_ALLOWED, TAG_ORDER_REFUSED, TAG_LIMITS_CHANGED, TAG_LOOSEN_QUEUED,
-        TAG_FOLLOWED, TAG_UNFOLLOWED, TAG_PAUSED, TAG_REVOKED, TAG_EQUITY_SNAPSHOT,
+        TAG_FOLLOWED, TAG_UNFOLLOWED, TAG_PAUSED, TAG_REVOKED, TAG_EQUITY_SNAPSHOT, TAG_OPERATOR_REGISTERED,
     ];
-    assert_eq!(tags, [1, 2, 3, 4, 5, 6, 7, 8, 9], "tags are append-only; do not renumber");
+    assert_eq!(tags, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "tags are append-only; do not renumber");
 }
 
 #[test]

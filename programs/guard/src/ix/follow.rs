@@ -10,6 +10,7 @@ use pinocchio::instruction::Signer;
 use pinocchio::program_error::ProgramError;
 use pinocchio::{ProgramResult, account_info::AccountInfo, msg, seeds};
 
+use crate::errors::GuardError;
 use crate::events::{self, Followed, TAG_FOLLOWED};
 use crate::order::load_bound_limits;
 use crate::phoenix::Ctx;
@@ -50,8 +51,8 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         return Err(ProgramError::InvalidArgument);
     }
     if limits.loosen_delay_secs < DEFAULT_FOLLOWER_LOOSEN_DELAY_SECS {
-        msg!("guard: follower accounts need a loosen delay of at least 72h");
-        return Err(ProgramError::InvalidArgument);
+        msg!(GuardError::LoosenDelayTooShort.name());
+        return Err(GuardError::LoosenDelayTooShort.into());
     }
     let bump = [verify_pda(link_pda, &[COPY, &follower, &p.leader_trader])?];
     let equity = ctx.view_margin()?.effective_collateral_quote_lots;

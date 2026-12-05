@@ -103,6 +103,7 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 6011 | LoosenNotReady |
 | 6012 | BadGuardPda |
 | 6013 | MarkPriceStale (mark older than `MAX_MARK_AGE_SLOTS`, so the band cannot be verified) |
+| 6014 | LoosenDelayTooShort (`follow` needs the follower's loosen delay >= 72h) |
 | 7001 | CopyMaxLossHit |
 | 7002 | CopyLinkInactive |
 | 8001 | EscapeNotAuthorized |
@@ -126,8 +127,15 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 - Gap: leverage is checked for the traded market only (Hawkeye's ViewMargin has no account-wide notional).
 
 ### Section 5 implementation notes
-- `follow` (tag 15): owner signs in the caller slot of the usual account layout, then `[copy_link (w), system_program]` after the Phoenix tail. It snapshots Hawkeye effective equity as `start_equity`. Terms: ratio 1..=50_000 bps, max loss > 0, leader != follower. The follower's `loosen_delay_secs` must already be >= 72h (`DEFAULT_FOLLOWER_LOOSEN_DELAY_SECS`); raising it is a tightening, so the owner does that first. This is a plain `InvalidArgument` refusal, not a numbered code. Following the same leader twice fails (link exists); re-follow after `unfollow`.
+- `follow` (tag 15): owner signs in the caller slot of the usual account layout, then `[copy_link (w), system_program]` after the Phoenix tail. It snapshots Hawkeye effective equity as `start_equity`. Terms: ratio 1..=50_000 bps, max loss > 0, leader != follower. The follower's `loosen_delay_secs` must already be >= 72h (`DEFAULT_FOLLOWER_LOOSEN_DELAY_SECS`); raising it is a tightening, so the owner does that first. A shorter delay refuses with 6014 `LoosenDelayTooShort` (logged by name; `follow` is not an order, so no `OrderRefused` event). Following the same leader twice fails (link exists); re-follow after `unfollow`.
 - `unfollow` (tag 16): owner closes the link, rent returns, `Unfollowed` event.
 - A caller with role `copy_engine` must pass its link as one optional trailing account on `guarded_market_order` / `guarded_limit_order`. Missing, not program-owned, not the `["copy", trader, leader]` PDA of this trader, or `active = 0` -> 7002 (with an event). Equity below `start_equity - max_loss_quote` -> 7001, checked right after the loss budget (6008) and before weekend (6009). Agent/operator callers ignore links. Reduce-only and cancels never need a link.
 - The guard cannot see the leader's trades, so `size_ratio_bps` is stored for the engine and not enforced on-chain; the on-chain protection is the follower's own limits plus the max loss.
 - The link's loss baseline is per link; a follower with several links must pass the matching link, and the engine can only choose among the owner's own links.
+
+### Section 6 implementation notes
+- `register_operator` (tag 17): operator signs, creates `["operator", operator_key]` with `builder_code` (the operator's Flight builder authority), `fee_bps` (<= 100, guard's own cap on top of Flight's) and a name; emits `OperatorRegistered` (event tag 10). **Immutable**: no update instruction, and a second registration of the same key fails. A customer who allowlists the key as a `ROLE_OPERATOR` caller therefore knows the price and the operator cannot raise it later; to change terms the operator registers a new key.
+- Fee passthrough: an operator-role caller may append 8 accounts after the Phoenix tail: `[operator_pda, flight_program, flight_global_state, builder_authority, builder_trader_account (w), flight_builder_state, collateral_transfer_authority, collateral_permission (w)]`. With none, the order is a plain guarded order and pays no fee. With them, the guard checks the operator PDA, that `builder_authority == operator.builder_code`, the Flight program id and the three Flight PDAs, that the permission account is Phoenix-owned, then wraps the Phoenix order in Flight's `proxy_instruction_with_fee_override(Some(operator.fee_bps))`, signed by the guard PDA (Flight CPIs into Phoenix; position-authority path). Flight enforces its global cap and moves the fee as collateral to the builder's trader account. Every guard check (caller, size, notional, band, loss, weekend, leverage) runs exactly as for any order, and the fee comes out of the customer's equity so it counts toward their loss budget.
+- Limit orders use the same wrapper. Cancel and reduce-only are never wrapped (no fee).
+- Not done: leader/copy builder codes (copy orders pay no builder fee); the guard takes no fee itself.
+- Section 5 follow-up: `follow` now refuses a short loosen delay with 6014 `LoosenDelayTooShort`.

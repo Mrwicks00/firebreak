@@ -11,6 +11,7 @@ pub mod init_limits;
 pub mod pause;
 pub mod queue_loosen;
 pub mod register_caller;
+pub mod register_operator;
 pub mod remove_caller;
 pub mod revoke;
 pub mod snapshot_equity;
@@ -35,6 +36,7 @@ pub const REVOKE: u8 = 13;
 pub const SNAPSHOT_EQUITY: u8 = 14;
 pub const FOLLOW: u8 = 15;
 pub const UNFOLLOW: u8 = 16;
+pub const REGISTER_OPERATOR: u8 = 17;
 
 use borsh::BorshDeserialize;
 use pinocchio::msg;

@@ -3,6 +3,7 @@
 //! entrypoint. Instructions arrive in section 3 (one per file under `ix/`).
 
 pub mod auth;
+pub mod builder;
 pub mod checks;
 pub mod errors;
 pub mod events;
@@ -52,6 +53,7 @@ pub fn process_instruction(
         ix::SNAPSHOT_EQUITY => ix::snapshot_equity::process(accounts, data),
         ix::FOLLOW => ix::follow::process(accounts, data),
         ix::UNFOLLOW => ix::unfollow::process(accounts, data),
+        ix::REGISTER_OPERATOR => ix::register_operator::process(accounts, data),
         ix::PAUSE => ix::pause::process(accounts, data),
         ix::UNPAUSE => ix::unpause::process(accounts, data),
         ix::REVOKE => ix::revoke::process(accounts, data),

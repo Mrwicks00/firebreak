@@ -69,3 +69,9 @@ Run: see `RUN-gate-test.md`.
 - follow: link created with start equity snapshot and `Followed` event; refuses 24h loosen delay, ratio 0 / >50_000, max loss 0, self-follow, strangers, duplicate link.
 - Copy-engine order: passes with its link; no link / wrong account / closed link -> 7002 + event; plain agent unaffected.
 - 7001 at the boundary (pure test) and in the VM after a price move; reduce-only still exits; unfollow closes the link and stops the engine.
+
+## Section 6 results (operator mode, LiteSVM, real Flight binary)
+- The default fixture lacks Flight's collateral permission (the SDK builder fixture creates it); the tests create it with the admin builder (`grant_flight_permission`), as the builder fixture does.
+- register_operator: terms stored, event emitted, immutable, fee 100 bps passes / 101 refused.
+- Operator order with builder accounts: Flight fee lands in the builder's trader account (<= 10 bps of notional), customer pays, `OrderAllowed` names the operator, guard limits still apply (6001); without the accounts no fee; wrong builder / wrong operator PDA / wrong account count refuse.
+- Two customers, one operator key: each customer's own limits apply (30 vs 10 lots); removing the operator from customer 1 refuses it (6002) while customer 2 is still served.
