@@ -31,6 +31,10 @@ fn render() -> String {
         ("revoked", events::encode(TAG_REVOKED, &Revoked { trader: k(1), ts: 10 })),
         ("equity_snapshot", events::encode(TAG_EQUITY_SNAPSHOT, &EquitySnapshot { trader: k(1), equity: -42, window_start_ts: 11, ts: 12 })),
         ("operator_registered", events::encode(TAG_OPERATOR_REGISTERED, &OperatorRegistered { operator: k(4), builder_code: k(5), fee_bps: 10, ts: 13 })),
+        ("escape_enabled", events::encode(TAG_ESCAPE_ENABLED, &EscapeEnabled { trader: k(1), owner: k(2), home: k(6), home_delay_secs: 86_400, ts: 14 })),
+        ("escape_exit", events::encode(TAG_ESCAPE_EXIT, &EscapeExit { trader: k(1), signer: k(2), amount: 5_000_000, home_token: k(7), by_keeper: true, ts: 15 })),
+        ("escape_refused", events::encode(TAG_ESCAPE_REFUSED, &EscapeRefused { trader: k(1), signer: k(2), code: 8002, ts: 16 })),
+        ("home_change", events::encode(TAG_HOME_CHANGE, &HomeChange { trader: k(1), kind: 0, home: k(6), ready_ts: 17, ts: 18 })),
     ];
     let market = guarded_market_order::Params {
         side: Side::Ask,
@@ -79,6 +83,10 @@ fn render() -> String {
         ("guarded_limit_order", market_tag(guard::ix::GUARDED_LIMIT_ORDER, &to_vec(&limit).unwrap())),
         ("follow", market_tag(guard::ix::FOLLOW, &to_vec(&fol).unwrap())),
         ("register_operator", market_tag(guard::ix::REGISTER_OPERATOR, &to_vec(&reg).unwrap())),
+        ("escape_enable", market_tag(guard::ix::ESCAPE_ENABLE, &to_vec(&guard::ix::escape_enable::Params { home: k(6), home_delay_secs: 86_400 }).unwrap())),
+        ("escape_deposit", market_tag(guard::ix::ESCAPE_DEPOSIT, &to_vec(&guard::ix::escape_deposit::Params { amount: 7, global_trader_index_count: 2, active_trader_buffer_count: 3 }).unwrap())),
+        ("escape_withdraw", market_tag(guard::ix::ESCAPE_WITHDRAW, &to_vec(&guard::ix::escape_withdraw::Params { amount: 5_000_000, global_trader_index_count: 2, active_trader_buffer_count: 3 }).unwrap())),
+        ("escape_home_queue", market_tag(guard::ix::ESCAPE_HOME_QUEUE, &to_vec(&guard::ix::escape_home_queue::Params { new_home: k(6) }).unwrap())),
     ];
     let phoenix: Pubkey = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih".parse().unwrap();
     let phoenix_trader = Pubkey::find_program_address(&[b"trader", trader.as_ref(), &[0u8, 0u8]], &phoenix).0.to_string();
@@ -91,6 +99,7 @@ fn render() -> String {
         ("caller", pda(&[guard::seeds::CALLER, trader.as_ref(), caller.as_ref()])),
         ("copy", pda(&[guard::seeds::COPY, trader.as_ref(), leader.as_ref()])),
         ("operator", pda(&[guard::seeds::OPERATOR, operator.as_ref()])),
+        ("exit", pda(&[guard::seeds::EXIT, caller.as_ref()])),
     ];
     let j = |items: Vec<(&str, String)>| items.iter().map(|(n, v)| format!("    \"{n}\": \"{v}\"")).collect::<Vec<_>>().join(",\n");
     format!(

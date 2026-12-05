@@ -23,7 +23,15 @@ export const IX = {
   FOLLOW: 15,
   UNFOLLOW: 16,
   REGISTER_OPERATOR: 17,
+  ESCAPE_ENABLE: 18,
+  ESCAPE_DEPOSIT: 19,
+  ESCAPE_WITHDRAW: 20,
+  ESCAPE_HOME_QUEUE: 21,
+  ESCAPE_HOME_APPLY: 22,
+  ESCAPE_HOME_CANCEL: 23,
 } as const;
+
+export const ROLE = { Agent: 0, Operator: 1, CopyEngine: 2, Keeper: 3 } as const;
 
 export const Side = { Bid: 0, Ask: 1 } as const;
 export const SelfTrade = { Abort: 0, CancelProvide: 1, DecrementTake: 2 } as const;
@@ -52,6 +60,7 @@ export const guardPdas = (programId: string) => ({
   copy: (follower: string, leader: string) =>
     findProgramAddress([seed("copy"), decodeBase58(follower), decodeBase58(leader)], programId).address,
   operator: (operator: string) => findProgramAddress([seed("operator"), decodeBase58(operator)], programId).address,
+  exit: (owner: string) => findProgramAddress([seed("exit"), decodeBase58(owner)], programId).address,
 });
 
 // ---- data ----
@@ -299,3 +308,59 @@ export const guardedReduceOnly = (
   mk: MarketAccounts,
   order: Omit<MarketOrder, "globalTraderIndexCount" | "activeTraderBufferCount">,
 ) => guardedMarketOrder(programId, traderAccount, caller, mk, order, {}, IX.GUARDED_REDUCE_ONLY);
+
+// ---- escape hatch (docs/08): Firebreak exit authority ----
+export const escapeEnableData = (home: string, homeDelaySecs: number): Uint8Array =>
+  new Writer().u8(IX.ESCAPE_ENABLE).bytes(decodeBase58(home)).u32(homeDelaySecs).finish();
+export const escapeDepositData = (amount: bigint, gti: number, atb: number): Uint8Array =>
+  new Writer().u8(IX.ESCAPE_DEPOSIT).u64(amount).u8(gti).u8(atb).finish();
+export const escapeWithdrawData = (amount: bigint, gti: number, atb: number): Uint8Array =>
+  new Writer().u8(IX.ESCAPE_WITHDRAW).u64(amount).u8(gti).u8(atb).finish();
+export const homeQueueData = (newHome: string): Uint8Array => new Writer().u8(IX.ESCAPE_HOME_QUEUE).bytes(decodeBase58(newHome)).finish();
+
+/** Phoenix accounts shared by escape_deposit / escape_withdraw. */
+export interface PhoenixExitAccounts {
+  logAuthority: string;
+  globalConfig: string;
+  perpAssetMap: string;
+  globalVault: string;
+  tokenProgram: string;
+  globalTraderIndex: string[];
+  activeTraderBuffer: string[];
+  withdrawQueue: string;
+}
+
+/**
+ * `escape_withdraw`: [signer, exit, limits, caller_pda, home_token, phoenix_program, log_authority, global_config,
+ * trader_account, perp_asset_map, global_vault, vault, token_program, gti.., atb.., withdraw_queue].
+ * The signer is the owner or a registered keeper. `homeToken` must be a token account of `home` (else 8002).
+ */
+export function escapeWithdrawInstruction(
+  programId: string,
+  p: { signer: string; owner: string; traderAccount: string; homeToken: string; vault: string; amount: bigint; phoenix: PhoenixExitAccounts },
+): TxInstruction {
+  const pda = guardPdas(programId);
+  const x = p.phoenix;
+  return {
+    programId,
+    accounts: [
+      m(p.signer, false, true),
+      m(pda.exit(p.owner)),
+      m(pda.limits(p.traderAccount), true),
+      m(pda.caller(p.traderAccount, p.signer)),
+      m(p.homeToken, true),
+      m(PHOENIX_PROGRAM),
+      m(x.logAuthority),
+      m(x.globalConfig, true),
+      m(p.traderAccount, true),
+      m(x.perpAssetMap, true),
+      m(x.globalVault, true),
+      m(p.vault, true),
+      m(x.tokenProgram),
+      ...x.globalTraderIndex.map((a) => m(a, true)),
+      ...x.activeTraderBuffer.map((a) => m(a, true)),
+      m(x.withdrawQueue, true),
+    ],
+    data: escapeWithdrawData(p.amount, x.globalTraderIndex.length, x.activeTraderBuffer.length),
+  };
+}

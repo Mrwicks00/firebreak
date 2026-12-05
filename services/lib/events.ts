@@ -13,6 +13,10 @@ export const EVENT_TAGS = {
   Revoked: 8,
   EquitySnapshot: 9,
   OperatorRegistered: 10,
+  EscapeEnabled: 11,
+  EscapeExit: 12,
+  EscapeRefused: 13,
+  HomeChange: 14,
 } as const;
 
 export type GuardEvent =
@@ -35,7 +39,12 @@ export type GuardEvent =
   | { type: "Paused"; trader: string; paused: boolean; ts: bigint }
   | { type: "Revoked"; trader: string; ts: bigint }
   | { type: "EquitySnapshot"; trader: string; equity: bigint; windowStartTs: bigint; ts: bigint }
-  | { type: "OperatorRegistered"; operator: string; builderCode: string; feeBps: number; ts: bigint };
+  | { type: "OperatorRegistered"; operator: string; builderCode: string; feeBps: number; ts: bigint }
+  | { type: "EscapeEnabled"; trader: string; owner: string; home: string; homeDelaySecs: number; ts: bigint }
+  | { type: "EscapeExit"; trader: string; signer: string; amount: bigint; homeToken: string; byKeeper: boolean; ts: bigint }
+  | { type: "EscapeRefused"; trader: string; signer: string; code: number; ts: bigint }
+  /** kind: 0 queued, 1 applied, 2 cancelled */
+  | { type: "HomeChange"; trader: string; kind: number; home: string; readyTs: bigint; ts: bigint };
 
 export function decodeEvent(data: Uint8Array): GuardEvent {
   const r = new Reader(data);
@@ -82,6 +91,18 @@ export function decodeEvent(data: Uint8Array): GuardEvent {
       break;
     case 10:
       ev = { type: "OperatorRegistered", operator: key(), builderCode: key(), feeBps: r.u16(), ts: r.i64() };
+      break;
+    case 11:
+      ev = { type: "EscapeEnabled", trader: key(), owner: key(), home: key(), homeDelaySecs: r.u32(), ts: r.i64() };
+      break;
+    case 12:
+      ev = { type: "EscapeExit", trader: key(), signer: key(), amount: r.u64(), homeToken: key(), byKeeper: r.bool(), ts: r.i64() };
+      break;
+    case 13:
+      ev = { type: "EscapeRefused", trader: key(), signer: key(), code: r.u32(), ts: r.i64() };
+      break;
+    case 14:
+      ev = { type: "HomeChange", trader: key(), kind: r.u8(), home: key(), readyTs: r.i64(), ts: r.i64() };
       break;
     default:
       throw new Error(`unknown guard event tag ${tag}`);

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { decodeBase58, encodeBase58, fromHex, toHex } from "../lib/base58.ts";
 import { decodeEvent, eventsFromLogs } from "../lib/events.ts";
 import {
-  initLimitsData, registerCallerData,
+  initLimitsData, registerCallerData, escapeEnableData, escapeDepositData, escapeWithdrawData, homeQueueData,
   IX, Side, SelfTrade, followData, guardPdas, limitOrderData, marketOrderData, registerOperatorData,
 } from "../lib/ix.ts";
 
@@ -25,6 +25,7 @@ test("PDA derivation matches solana find_program_address for every seed set", ()
   assert.equal(p.caller(g.keys.trader, g.keys.caller), g.pdas.caller);
   assert.equal(p.copy(g.keys.trader, g.keys.leader), g.pdas.copy);
   assert.equal(p.operator(g.keys.operator), g.pdas.operator);
+  assert.equal(p.exit(g.keys.caller), g.pdas.exit);
 });
 
 test("every event decodes to the values the Rust side encoded", () => {
@@ -42,6 +43,10 @@ test("every event decodes to the values the Rust side encoded", () => {
   assert.deepEqual(d("revoked"), { type: "Revoked", trader: k(1), ts: 10n });
   assert.deepEqual(d("equity_snapshot"), { type: "EquitySnapshot", trader: k(1), equity: -42n, windowStartTs: 11n, ts: 12n });
   assert.deepEqual(d("operator_registered"), { type: "OperatorRegistered", operator: k(4), builderCode: k(5), feeBps: 10, ts: 13n });
+  assert.deepEqual(d("escape_enabled"), { type: "EscapeEnabled", trader: k(1), owner: k(2), home: k(6), homeDelaySecs: 86_400, ts: 14n });
+  assert.deepEqual(d("escape_exit"), { type: "EscapeExit", trader: k(1), signer: k(2), amount: 5_000_000n, homeToken: k(7), byKeeper: true, ts: 15n });
+  assert.deepEqual(d("escape_refused"), { type: "EscapeRefused", trader: k(1), signer: k(2), code: 8002, ts: 16n });
+  assert.deepEqual(d("home_change"), { type: "HomeChange", trader: k(1), kind: 0, home: k(6), readyTs: 17n, ts: 18n });
 });
 
 test("decoding rejects truncated, trailing and unknown-tag data", () => {
@@ -99,4 +104,11 @@ test("events are only accepted from the guard program's own log lines", () => {
   const evs = eventsFromLogs(logs, g.program_id);
   assert.equal(evs.length, 1);
   assert.equal(evs[0].type, "OrderRefused");
+});
+
+test("escape instruction data matches the Rust encoding", () => {
+  assert.equal(toHex(escapeEnableData(k(6), 86_400)), g.ix.escape_enable);
+  assert.equal(toHex(escapeDepositData(7n, 2, 3)), g.ix.escape_deposit);
+  assert.equal(toHex(escapeWithdrawData(5_000_000n, 2, 3)), g.ix.escape_withdraw);
+  assert.equal(toHex(homeQueueData(k(6))), g.ix.escape_home_queue);
 });
