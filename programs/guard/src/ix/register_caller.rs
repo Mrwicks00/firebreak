@@ -31,7 +31,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     require_system_program(system_program)?;
     let limits = load_limits(limits_account)?;
     require_owner(owner, &limits)?;
-    if p.role > crate::state::ROLE_COPY_ENGINE {
+    if p.role > crate::state::ROLE_KEEPER {
         msg!("guard: unknown caller role");
         return Err(ProgramError::InvalidArgument);
     }

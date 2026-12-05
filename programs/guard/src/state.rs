@@ -20,6 +20,10 @@ pub const WEEKEND_REDUCED: u8 = 2;
 pub const ROLE_AGENT: u8 = 0;
 pub const ROLE_OPERATOR: u8 = 1;
 pub const ROLE_COPY_ENGINE: u8 = 2;
+/// Escape keeper: may only cancel, reduce-only close, and `escape_withdraw` (never open risk).
+pub const ROLE_KEEPER: u8 = 3;
+/// Floor for the home-wallet change delay, fixed at enable time.
+pub const MIN_HOME_DELAY_SECS: u32 = 24 * 3600;
 
 #[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct PendingChange {
@@ -89,6 +93,23 @@ pub struct Operator {
     pub builder_code: Key,
     pub fee_bps: u16,
     pub name: [u8; 32],
+}
+
+/// `["exit", owner]`. Holds the one pre-registered destination for escape withdrawals.
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct Exit {
+    pub owner: Key,
+    pub trader_account: Key,
+    /// Wallet that owns the token account every escape withdrawal is forwarded to.
+    pub home: Key,
+    pub pending_home: Key,
+    /// 0 = nothing queued.
+    pub pending_ready_ts: i64,
+    pub home_delay_secs: u32,
+    pub bump: u8,
+}
+impl Exit {
+    pub const LEN: usize = 32 * 4 + 8 + 4 + 1;
 }
 
 impl Limits {

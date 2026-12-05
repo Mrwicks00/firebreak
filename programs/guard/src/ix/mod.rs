@@ -2,6 +2,12 @@
 
 pub mod apply_pending;
 pub mod cancel_pending;
+pub mod escape_deposit;
+pub mod escape_enable;
+pub mod escape_home_apply;
+pub mod escape_home_cancel;
+pub mod escape_home_queue;
+pub mod escape_withdraw;
 pub mod follow;
 pub mod guarded_cancel;
 pub mod guarded_limit_order;
@@ -37,6 +43,12 @@ pub const SNAPSHOT_EQUITY: u8 = 14;
 pub const FOLLOW: u8 = 15;
 pub const UNFOLLOW: u8 = 16;
 pub const REGISTER_OPERATOR: u8 = 17;
+pub const ESCAPE_ENABLE: u8 = 18;
+pub const ESCAPE_DEPOSIT: u8 = 19;
+pub const ESCAPE_WITHDRAW: u8 = 20;
+pub const ESCAPE_HOME_QUEUE: u8 = 21;
+pub const ESCAPE_HOME_APPLY: u8 = 22;
+pub const ESCAPE_HOME_CANCEL: u8 = 23;
 
 use borsh::BorshDeserialize;
 use pinocchio::msg;

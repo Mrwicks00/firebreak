@@ -34,7 +34,10 @@ export const GUARD_ERRORS: GuardErrorInfo[] = [
   E(7001, "CopyMaxLossHit", "This copy relationship reached its maximum loss; copying is stopped."),
   E(7002, "CopyLinkInactive", "There is no active copy link for this order."),
   E(7003, "CopyBuilderMissing", "The leader's fee accounts were missing, so the copy order was refused."),
-  E(8001, "EscapeNotAuthorized", "The escape hatch was not authorised for this caller or destination."),
+  E(8001, "EscapeNotAuthorized", "Only the owner or a registered keeper can use the escape hatch."),
+  E(8002, "WrongDestination", "The escape hatch only pays the owner's pre-registered home wallet."),
+  E(8003, "HomeChangeNotReady", "The home wallet change is still inside its delay (or none is queued)."),
+  E(8004, "EscapeDelayTooShort", "The home wallet change delay must be at least 24 hours."),
 ];
 
 const BY_CODE = new Map(GUARD_ERRORS.map((e) => [e.code, e]));

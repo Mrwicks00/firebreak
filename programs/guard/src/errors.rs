@@ -24,10 +24,13 @@ pub enum GuardError {
     CopyLinkInactive = 7002,
     CopyBuilderMissing = 7003,
     EscapeNotAuthorized = 8001,
+    WrongDestination = 8002,
+    HomeChangeNotReady = 8003,
+    EscapeDelayTooShort = 8004,
 }
 
 impl GuardError {
-    pub const ALL: [GuardError; 18] = [
+    pub const ALL: [GuardError; 21] = [
         Self::OverSizeCap,
         Self::CallerNotAllowed,
         Self::Paused,
@@ -46,6 +49,9 @@ impl GuardError {
         Self::CopyLinkInactive,
         Self::CopyBuilderMissing,
         Self::EscapeNotAuthorized,
+        Self::WrongDestination,
+        Self::HomeChangeNotReady,
+        Self::EscapeDelayTooShort,
     ];
 
     pub const fn code(self) -> u32 {
@@ -72,6 +78,9 @@ impl GuardError {
             Self::CopyLinkInactive => "CopyLinkInactive",
             Self::CopyBuilderMissing => "CopyBuilderMissing",
             Self::EscapeNotAuthorized => "EscapeNotAuthorized",
+            Self::WrongDestination => "WrongDestination",
+            Self::HomeChangeNotReady => "HomeChangeNotReady",
+            Self::EscapeDelayTooShort => "EscapeDelayTooShort",
         }
     }
 }

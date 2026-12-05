@@ -21,7 +21,10 @@ const NEXT_STEP: Record<number, string> = {
   7001: "Copying stopped because this follow reached its maximum loss; unfollow and follow again to reset the baseline.",
   7002: "Follow the leader first (or check the link was not closed).",
   7003: "The leader's fee accounts must be attached to copied orders; the copy service needs to be fixed.",
-  8001: "Use the owner's pre-registered wallet for escape-hatch withdrawals.",
+  8001: "Only the owner or a registered keeper key can start an escape withdrawal.",
+  8002: "Escape withdrawals only pay the owner's pre-registered home wallet; send to that wallet's token account.",
+  8003: "Wait for the home-wallet change delay to pass, then apply it.",
+  8004: "Choose a home-wallet change delay of at least 24 hours.",
 };
 
 export interface OrderIntent {

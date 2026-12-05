@@ -87,6 +87,9 @@ pub fn run_guarded(
     let (asset_id, tick_size) = ctx.market_info()?;
     let auth = authorize_or_refuse(ctx, &limits, asset_id, now, false)?;
     let caller = auth.caller_key;
+    if auth.role == state::ROLE_KEEPER {
+        return Err(refuse(&limits, &caller, asset_id, GuardError::CallerNotAllowed, now));
+    }
     let refuse_with = |l: &Limits, e: GuardError| refuse(l, &caller, asset_id, e, now);
 
     // A copy-engine caller must present an active copy link of this account (7002 otherwise):

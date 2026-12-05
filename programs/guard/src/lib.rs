@@ -6,6 +6,7 @@ pub mod auth;
 pub mod builder;
 pub mod checks;
 pub mod errors;
+pub mod escape;
 pub mod events;
 pub mod ix;
 pub mod util;
@@ -57,6 +58,12 @@ pub fn process_instruction(
         ix::PAUSE => ix::pause::process(accounts, data),
         ix::UNPAUSE => ix::unpause::process(accounts, data),
         ix::REVOKE => ix::revoke::process(accounts, data),
+        ix::ESCAPE_ENABLE => ix::escape_enable::process(accounts, data),
+        ix::ESCAPE_DEPOSIT => ix::escape_deposit::process(accounts, data),
+        ix::ESCAPE_WITHDRAW => ix::escape_withdraw::process(accounts, data),
+        ix::ESCAPE_HOME_QUEUE => ix::escape_home_queue::process(accounts, data),
+        ix::ESCAPE_HOME_APPLY => ix::escape_home_apply::process(accounts, data),
+        ix::ESCAPE_HOME_CANCEL => ix::escape_home_cancel::process(accounts, data),
         _ => {
             msg!("guard: unknown instruction");
             Err(ProgramError::InvalidInstructionData)

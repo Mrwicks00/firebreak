@@ -108,6 +108,9 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 7002 | CopyLinkInactive |
 | 7003 | CopyBuilderMissing (link carries a leader fee but the order has no Flight builder accounts) |
 | 8001 | EscapeNotAuthorized |
+| 8002 | WrongDestination |
+| 8003 | HomeChangeNotReady |
+| 8004 | EscapeDelayTooShort |
 
 ## Events (logged via `sol_log_data`, decoded by indexer)
 `OrderAllowed{trader, caller, market, side, base_lots, price, ts}`, `OrderRefused{trader, caller, market, code, ts}`, `LimitsChanged`, `LoosenQueued`, `Followed`, `Unfollowed`, `Paused`, `Revoked`, `EquitySnapshot`.

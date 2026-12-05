@@ -59,7 +59,9 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
             msg!("guard: not a Phoenix trader account");
             ProgramError::InvalidAccountData
         })?;
-        if header.authority() != a.owner.key() {
+        // The signer is the authority, or the authority is the signer's own exit PDA (opt-in escape hatch).
+        let own_exit = crate::seeds::exit_pda(a.owner.key()).0;
+        if header.authority() != a.owner.key() && header.authority() != &own_exit {
             msg!("guard: signer is not the trader authority");
             return Err(ProgramError::IncorrectAuthority);
         }

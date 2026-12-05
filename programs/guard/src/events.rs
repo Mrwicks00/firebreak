@@ -16,6 +16,10 @@ pub const TAG_PAUSED: u8 = 7;
 pub const TAG_REVOKED: u8 = 8;
 pub const TAG_EQUITY_SNAPSHOT: u8 = 9;
 pub const TAG_OPERATOR_REGISTERED: u8 = 10;
+pub const TAG_ESCAPE_ENABLED: u8 = 11;
+pub const TAG_ESCAPE_EXIT: u8 = 12;
+pub const TAG_ESCAPE_REFUSED: u8 = 13;
+pub const TAG_HOME_CHANGE: u8 = 14;
 
 #[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct OrderAllowed {
@@ -96,6 +100,44 @@ pub struct OperatorRegistered {
     pub operator: Key,
     pub builder_code: Key,
     pub fee_bps: u16,
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct EscapeEnabled {
+    pub trader: Key,
+    pub owner: Key,
+    pub home: Key,
+    pub home_delay_secs: u32,
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct EscapeExit {
+    pub trader: Key,
+    pub signer: Key,
+    pub amount: u64,
+    pub home_token: Key,
+    /// The keeper path also pauses the guard.
+    pub by_keeper: bool,
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct EscapeRefused {
+    pub trader: Key,
+    pub signer: Key,
+    pub code: u32,
+    pub ts: i64,
+}
+
+/// `kind`: 0 queued, 1 applied, 2 cancelled.
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct HomeChange {
+    pub trader: Key,
+    pub kind: u8,
+    pub home: Key,
+    pub ready_ts: i64,
     pub ts: i64,
 }
 
