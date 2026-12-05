@@ -19,3 +19,6 @@
 - Copy latency/slippage on thin books → price-limited orders, skip if moved.
 - Escape keeper races attacker; single-tx exploits not covered → say so.
 - Weekend schedule drift (holidays) → table + test.
+
+## Open: Flight collateral permission on mainnet
+Fee passthrough (operator and copy orders) needs Phoenix's collateral permission for Flight's collateral-transfer authority (bit 15), which the default local fixture lacks (tests create it). To verify against the real network when the Surfpool mainnet fork is set up (needs `HELIUS_RPC_URL`): derive `get_flight_authorized_collateral_transfer_permission_address(root_authority)` and check that the account exists, is Phoenix-owned and has bit 15 set. If not, fee passthrough cannot work on mainnet and the plan changes.

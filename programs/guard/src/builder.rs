@@ -25,6 +25,8 @@ use crate::seeds::{GUARD, OPERATOR};
 use crate::state::{self, Operator};
 
 pub const BUILDER_EXTRA_ACCOUNTS: usize = 8;
+/// Most trailing accounts an order may carry: copy link + builder accounts.
+pub const MAX_ORDER_EXTRA: usize = 1 + BUILDER_EXTRA_ACCOUNTS;
 
 pub struct Builder<'a> {
     pub flight_program: &'a AccountInfo,
@@ -47,11 +49,11 @@ fn bad(m: &'static str) -> ProgramError {
 }
 
 /// Validate the operator's extra accounts. `None` when the operator sent none (no builder fee).
-pub fn load<'a>(ctx: &Ctx<'a>, operator_key: &[u8; 32]) -> Result<Option<Builder<'a>>, ProgramError> {
-    if ctx.extra.is_empty() {
+pub fn load<'a>(extra: &'a [AccountInfo], operator_key: &[u8; 32]) -> Result<Option<Builder<'a>>, ProgramError> {
+    if extra.is_empty() {
         return Ok(None);
     }
-    let [op, flight, gstate, bauth, btrader, bstate, ct, perm] = ctx.extra else {
+    let [op, flight, gstate, bauth, btrader, bstate, ct, perm] = extra else {
         msg!("guard: operator builder accounts: expected 8");
         return Err(ProgramError::NotEnoughAccountKeys);
     };

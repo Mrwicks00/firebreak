@@ -58,6 +58,8 @@ pub struct Followed {
     pub size_ratio_bps: u16,
     pub max_loss_quote: u64,
     pub start_equity: i64,
+    pub leader_operator: Key,
+    pub fee_bps: u16,
     pub ts: i64,
 }
 

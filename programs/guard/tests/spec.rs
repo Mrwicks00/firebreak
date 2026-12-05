@@ -97,7 +97,7 @@ fn state_lens_equal_real_encoded_sizes() {
     assert_eq!(to_vec(&sample_limits()).unwrap().len(), Limits::LEN);
     let caller = Caller { key: [3; 32], role: ROLE_AGENT, max_notional_usd: 1, expires_ts: 2 };
     assert_eq!(to_vec(&caller).unwrap().len(), Caller::LEN);
-    let link = CopyLink { follower_trader: [1; 32], leader_trader: [2; 32], size_ratio_bps: 1, max_loss_quote: 2, start_equity: 3, active: 1 };
+    let link = CopyLink { follower_trader: [1; 32], leader_trader: [2; 32], size_ratio_bps: 1, max_loss_quote: 2, start_equity: 3, active: 1, leader_operator: [4; 32], fee_bps: 5 };
     assert_eq!(to_vec(&link).unwrap().len(), CopyLink::LEN);
     let op = Operator { authority: [1; 32], builder_code: [2; 32], fee_bps: 5, name: [0; 32] };
     assert_eq!(to_vec(&op).unwrap().len(), Operator::LEN);

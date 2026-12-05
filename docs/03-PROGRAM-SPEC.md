@@ -106,6 +106,7 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 6014 | LoosenDelayTooShort (`follow` needs the follower's loosen delay >= 72h) |
 | 7001 | CopyMaxLossHit |
 | 7002 | CopyLinkInactive |
+| 7003 | CopyBuilderMissing (link carries a leader fee but the order has no Flight builder accounts) |
 | 8001 | EscapeNotAuthorized |
 
 ## Events (logged via `sol_log_data`, decoded by indexer)
@@ -137,5 +138,9 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 - `register_operator` (tag 17): operator signs, creates `["operator", operator_key]` with `builder_code` (the operator's Flight builder authority), `fee_bps` (<= 100, guard's own cap on top of Flight's) and a name; emits `OperatorRegistered` (event tag 10). **Immutable**: no update instruction, and a second registration of the same key fails. A customer who allowlists the key as a `ROLE_OPERATOR` caller therefore knows the price and the operator cannot raise it later; to change terms the operator registers a new key.
 - Fee passthrough: an operator-role caller may append 8 accounts after the Phoenix tail: `[operator_pda, flight_program, flight_global_state, builder_authority, builder_trader_account (w), flight_builder_state, collateral_transfer_authority, collateral_permission (w)]`. With none, the order is a plain guarded order and pays no fee. With them, the guard checks the operator PDA, that `builder_authority == operator.builder_code`, the Flight program id and the three Flight PDAs, that the permission account is Phoenix-owned, then wraps the Phoenix order in Flight's `proxy_instruction_with_fee_override(Some(operator.fee_bps))`, signed by the guard PDA (Flight CPIs into Phoenix; position-authority path). Flight enforces its global cap and moves the fee as collateral to the builder's trader account. Every guard check (caller, size, notional, band, loss, weekend, leverage) runs exactly as for any order, and the fee comes out of the customer's equity so it counts toward their loss budget.
 - Limit orders use the same wrapper. Cancel and reduce-only are never wrapped (no fee).
-- Not done: leader/copy builder codes (copy orders pay no builder fee); the guard takes no fee itself.
+- The guard takes no fee itself.
 - Section 5 follow-up: `follow` now refuses a short loosen delay with 6014 `LoosenDelayTooShort`.
+
+### Copy orders pay the leader (added after section 6)
+- The leader registers once with `register_operator` (builder + fee, immutable). At `follow` the follower names that registration (`leader_operator`, plus its PDA as a third extra account); the guard reads its fee and stores `leader_operator` and `fee_bps` in the `CopyLink` (`LEN` now 117). `Followed` carries both. All-zero `leader_operator` = no leader fee. The follower can name any registration; the app presents the leader's own.
+- A copy-engine order for a link with a leader fee must carry `[copy_link, <8 builder accounts>]`. The guard validates the builder accounts against the stored registration (operator PDA, builder authority, Flight PDAs, `fee_bps` equal to the agreed fee) and wraps the order in Flight exactly like an operator order. Without the builder accounts the order is refused with 7003 `CopyBuilderMissing` (+ `OrderRefused`), so the engine cannot skip paying the leader or redirect the fee. Other guard checks apply unchanged.

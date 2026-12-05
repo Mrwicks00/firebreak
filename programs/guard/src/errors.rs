@@ -22,11 +22,12 @@ pub enum GuardError {
     LoosenDelayTooShort = 6014,
     CopyMaxLossHit = 7001,
     CopyLinkInactive = 7002,
+    CopyBuilderMissing = 7003,
     EscapeNotAuthorized = 8001,
 }
 
 impl GuardError {
-    pub const ALL: [GuardError; 17] = [
+    pub const ALL: [GuardError; 18] = [
         Self::OverSizeCap,
         Self::CallerNotAllowed,
         Self::Paused,
@@ -43,6 +44,7 @@ impl GuardError {
         Self::LoosenDelayTooShort,
         Self::CopyMaxLossHit,
         Self::CopyLinkInactive,
+        Self::CopyBuilderMissing,
         Self::EscapeNotAuthorized,
     ];
 
@@ -68,6 +70,7 @@ impl GuardError {
             Self::LoosenDelayTooShort => "LoosenDelayTooShort",
             Self::CopyMaxLossHit => "CopyMaxLossHit",
             Self::CopyLinkInactive => "CopyLinkInactive",
+            Self::CopyBuilderMissing => "CopyBuilderMissing",
             Self::EscapeNotAuthorized => "EscapeNotAuthorized",
         }
     }

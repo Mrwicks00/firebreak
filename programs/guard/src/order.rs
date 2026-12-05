@@ -91,17 +91,31 @@ pub fn run_guarded(
 
     // A copy-engine caller must present an active copy link of this account (7002 otherwise):
     // the link is how its max-loss limit (7001) is enforced, so it cannot be omitted.
-    let copy = if auth.role == ROLE_COPY_ENGINE {
+    let link = if auth.role == ROLE_COPY_ENGINE {
         match load_active_link(ctx) {
-            Ok(link) => Some((link.start_equity, link.max_loss_quote)),
+            Ok(link) => Some(link),
             Err(e) => return Err(refuse_with(&limits, e)),
         }
     } else {
         None
     };
+    let copy = link.as_ref().map(|l| (l.start_equity, l.max_loss_quote));
 
-    // An operator caller may attach its Flight builder accounts (fee passthrough).
-    let builder = if auth.role == ROLE_OPERATOR { builder::load(ctx, &caller)? } else { None };
+    // Flight builder fee passthrough. An operator caller may attach its builder accounts. A copy
+    // link that names a leader operator *requires* them (7003): the follower agreed to that fee
+    // at follow time, and the copy engine cannot skip paying the leader.
+    let builder = match (&link, auth.role) {
+        (Some(l), _) if l.leader_operator != [0u8; 32] => {
+            let b = builder::load(&ctx.extra[1..], &l.leader_operator)?;
+            match b {
+                Some(b) if b.fee_bps == l.fee_bps => Some(b),
+                Some(_) => return Err(ProgramError::InvalidAccountData),
+                None => return Err(refuse_with(&limits, GuardError::CopyBuilderMissing)),
+            }
+        }
+        (None, ROLE_OPERATOR) => builder::load(ctx.extra, &caller)?,
+        _ => None,
+    };
 
     // Stage 1: nothing read from the chain yet.
     let mut pre = PreTrade {

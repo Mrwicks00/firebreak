@@ -77,6 +77,10 @@ pub struct CopyLink {
     pub max_loss_quote: u64,
     pub start_equity: i64,
     pub active: u8,
+    /// Leader's operator registration key the follower agreed to pay; all zero = no leader fee.
+    pub leader_operator: Key,
+    /// The operator's fee (bps) at follow time; registrations are immutable, so it never moves.
+    pub fee_bps: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
@@ -95,7 +99,7 @@ impl Caller {
     pub const LEN: usize = 32 + 1 + 8 + 8;
 }
 impl CopyLink {
-    pub const LEN: usize = 32 + 32 + 2 + 8 + 8 + 1;
+    pub const LEN: usize = 32 + 32 + 2 + 8 + 8 + 1 + 32 + 2;
 }
 impl Operator {
     pub const LEN: usize = 32 + 32 + 2 + 32;

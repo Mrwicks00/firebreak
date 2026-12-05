@@ -75,3 +75,6 @@ Run: see `RUN-gate-test.md`.
 - register_operator: terms stored, event emitted, immutable, fee 100 bps passes / 101 refused.
 - Operator order with builder accounts: Flight fee lands in the builder's trader account (<= 10 bps of notional), customer pays, `OrderAllowed` names the operator, guard limits still apply (6001); without the accounts no fee; wrong builder / wrong operator PDA / wrong account count refuse.
 - Two customers, one operator key: each customer's own limits apply (30 vs 10 lots); removing the operator from customer 1 refuses it (6002) while customer 2 is still served.
+
+## Copy orders pay the leader (LiteSVM, real Flight)
+- Link stores the agreed operator and fee; copy order with link + builder accounts pays the leader's builder; without them 7003; a different builder or operator registration is refused; links without a leader fee need no builder accounts; unregistered operator at follow is refused.

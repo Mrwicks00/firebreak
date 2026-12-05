@@ -396,12 +396,21 @@ pub fn copy_link_pda(follower: &Pubkey, leader: &Pubkey) -> Pubkey {
 }
 
 pub fn follow_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, owner: &Pubkey, leader: &Pubkey, ratio: u16, max_loss: u64) -> Instruction {
+    follow_ix_op(ctx, actor, symbol, owner, leader, ratio, max_loss, None)
+}
+
+/// `follow` agreeing to pay `leader_operator`'s registered fee on copied orders.
+#[allow(clippy::too_many_arguments)]
+pub fn follow_ix_op(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, owner: &Pubkey, leader: &Pubkey, ratio: u16, max_loss: u64, leader_operator: Option<&Pubkey>) -> Instruction {
     let (g, a) = counts(ctx);
     let trader = ctx.actor_trader(actor);
     let mut m = order_accounts(ctx, actor, symbol, owner);
     m[9] = AccountMeta::new(*owner, true);
     m.push(AccountMeta::new(copy_link_pda(&trader, leader), false));
     m.push(AccountMeta::new_readonly(Pubkey::default(), false));
+    if let Some(op) = leader_operator {
+        m.push(AccountMeta::new_readonly(operator_pda(op), false));
+    }
     ixn(
         m,
         data(
@@ -412,6 +421,7 @@ pub fn follow_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, owner: &Pu
                 leader_trader: leader.to_bytes(),
                 size_ratio_bps: ratio,
                 max_loss_quote: max_loss,
+                leader_operator: leader_operator.map(|k| k.to_bytes()).unwrap_or([0; 32]),
             },
         ),
     )

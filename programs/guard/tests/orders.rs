@@ -969,3 +969,97 @@ fn one_operator_key_serves_two_customers_each_under_their_own_limits() {
     assert_eq!(ix_error(&r), Some(custom(6002)));
     bq(&mut o, "taker1", 1).expect("customer 2 still served");
 }
+
+// ---------- copy orders pay the leader (section 7 prerequisite) ----------
+
+/// Follower with a copy engine; the leader registered as an operator (fee 10 bps, builder
+/// `orderbookTrader`) and the follower agreed to that fee at follow time.
+fn paid_copy_env() -> Option<(Copy, phoenix_rise_litesvm_test::FixtureActor, Pubkey)> {
+    let mut e = env()?;
+    let builder = e.ctx.try_setup_flight_builder("orderbookTrader", OP_CAP_BPS, FEE_BPS as u64).expect("flight builder");
+    grant_flight_permission(&mut e.ctx);
+    let leader_op = e.ctx.add_signer("leader-op", 5_000_000_000);
+    let bauth: Pubkey = builder.pubkey.parse().unwrap();
+    e.send(register_operator_ix(&leader_op, &bauth, FEE_BPS)).expect("leader registers as operator");
+    let engine = e.ctx.add_signer("engine", 5_000_000_000);
+    let (o, t) = (e.owner, e.trader);
+    e.send(register_caller_ix(&o, &t, &engine, ROLE_COPY_ENGINE, 0, 0)).unwrap();
+    e.tighten(|r| r.loosen_delay_secs = FOLLOWER_DELAY);
+    let leader = Pubkey::new_unique();
+    let f = follow_ix_op(&e.ctx, "taker0", "BTC", &o, &leader, 10_000, 1_000_000_000, Some(&leader_op));
+    e.send(f).expect("follow with the leader's fee");
+    Some((Copy { e, engine, leader }, builder, leader_op))
+}
+
+impl Copy {
+    fn order_with(&mut self, lots: u64, extras: Vec<solana_instruction::AccountMeta>) -> Res {
+        let p = market_params(&self.e.ctx, Side::Bid, Some(PX), lots);
+        let mut ix = market_order_ix(&self.e.ctx, "taker0", "BTC", &self.engine, p);
+        ix.accounts.push(solana_instruction::AccountMeta::new_readonly(self.link(), false));
+        ix.accounts.extend(extras);
+        self.e.send(ix)
+    }
+}
+
+#[test]
+fn follow_stores_the_agreed_leader_fee_in_the_link() {
+    let Some((c, _, leader_op)) = paid_copy_env() else { return };
+    let l = read_link(&c.e.ctx, &c.e.trader, &c.leader).unwrap();
+    assert_eq!((l.leader_operator, l.fee_bps), (leader_op.to_bytes(), FEE_BPS));
+}
+
+#[test]
+fn follow_with_an_unregistered_or_mismatched_operator_is_refused() {
+    let Some(mut e) = env() else { return };
+    let o = e.owner;
+    e.tighten(|r| r.loosen_delay_secs = FOLLOWER_DELAY);
+    let ghost = Pubkey::new_unique(); // never registered
+    let f = follow_ix_op(&e.ctx, "taker0", "BTC", &o, &Pubkey::new_unique(), 10_000, 1_000, Some(&ghost));
+    assert!(e.send(f).is_err(), "unregistered operator");
+    // operator key given without its account
+    let mut f = follow_ix_op(&e.ctx, "taker0", "BTC", &o, &Pubkey::new_unique(), 10_000, 1_000, Some(&ghost));
+    f.accounts.pop();
+    assert!(e.send(f).is_err(), "operator key without the account");
+}
+
+#[test]
+fn copy_order_with_the_link_and_builder_pays_the_leader() {
+    let Some((mut c, builder, leader_op)) = paid_copy_env() else { return };
+    let btrader: Pubkey = builder.trader_account.parse().unwrap();
+    let before = collateral_of(&c.e.ctx, &btrader);
+    let extras = builder_extras(&c.e.ctx, &leader_op, &builder);
+    let m = c.order_with(LOTS, extras).expect("copy order through Flight");
+    let ev: OrderAllowed = decode(&events_with_tag(&m.logs, TAG_ORDER_ALLOWED)[0]);
+    assert_eq!(ev.caller, c.engine.to_bytes());
+    let earned = collateral_of(&c.e.ctx, &btrader) - before;
+    assert!(earned > 0 && earned as u128 <= 251_250_000u128 * FEE_BPS as u128 / 10_000, "leader earned {earned}");
+}
+
+#[test]
+fn copy_order_without_the_builder_accounts_is_refused_7003() {
+    let Some((mut c, _, _)) = paid_copy_env() else { return };
+    let r = c.order_with(1, vec![]);
+    c.assert_refused(&r, 7003);
+}
+
+#[test]
+fn copy_order_cannot_redirect_the_fee_to_another_builder() {
+    let Some((mut c, _, leader_op)) = paid_copy_env() else { return };
+    let other = c.e.ctx.actor("splineTrader");
+    let extras = builder_extras(&c.e.ctx, &leader_op, &other);
+    assert!(c.order_with(1, extras).is_err(), "builder must match the registration the follower agreed to");
+    // a different operator registration than the link's
+    let rogue = c.e.ctx.add_signer("rogue-op", 5_000_000_000);
+    let b2 = c.e.ctx.actor("orderbookTrader");
+    let bauth: Pubkey = b2.pubkey.parse().unwrap();
+    c.e.send(register_operator_ix(&rogue, &bauth, 100)).unwrap();
+    let extras = builder_extras(&c.e.ctx, &rogue, &b2);
+    assert!(c.order_with(1, extras).is_err(), "a different operator cannot be substituted");
+}
+
+#[test]
+fn copy_link_without_a_leader_fee_pays_nobody() {
+    let Some(mut c) = copy_env(|_, _, _| {}, 1_000_000_000) else { return };
+    let link = c.link();
+    c.order(Side::Bid, 1, PX, Some(link)).expect("no leader fee, no builder needed");
+}
