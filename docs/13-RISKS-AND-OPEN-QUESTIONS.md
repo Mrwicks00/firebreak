@@ -33,3 +33,8 @@ Fee passthrough (operator and copy orders) needs Phoenix's collateral permission
 - **Weekend flags, real asset map (Saturday 2026-12-05, ~20:00 UTC).** `programs/guard/tests/mainnet_flags.rs` decodes the real mainnet perp asset map with the guard's own decoder: 115 markets, 59 with `is_commodity`, and all 59 have `is_commodities_after_hours = true`, so `session_closed` is true. NVDA (asset 39), AAPL (40), TSLA (42), TSM (57), SPY (78): `is_commodity=true after_hours=true`. SOL (0) and BTC (1): both false. The Phoenix API agrees: 59 markets `afterHours`, none `isReopen`. Asset ids on mainnet differ from the LiteSVM fixture (BTC is 1 on mainnet, 0 in the fixture): never hardcode ids.
 - Phoenix applies its own after-hours price band (`afterHoursRadius`, `markPriceBand`) to closed stock markets: a second line of defence next to the guard's 6009.
 - Phoenix exchange status: `gated: true`, i.e. trader registration on mainnet is still gated (invite).
+
+## Fork findings (task 0.5)
+- Trader registration is not gated on-chain; capability activation is. A fresh trader cannot deposit until a delegated onboarder activates it. Mainnet status says `gated: true`. A guard user on mainnet still needs an invite to get an activated trader; the fork emulates the onboarder.
+- Leader fills on a fork come from position diffs (trades between polls coalesce; the reconciler covers the gap). On mainnet use Phoenix's fills stream.
+- The oracle-staleness behaviour (6013 on a free-running fork) is a property of the fork, not the guard; on mainnet the oracle refreshes every few slots.

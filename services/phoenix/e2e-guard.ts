@@ -7,6 +7,7 @@ import { API_URL, FORK_RPC, GUARD_PROGRAM_ID, airdrop, call, rpc, send, signer }
 import { computeBudget, exchangeKeys, guardCode, lotsToBase, market, marketAccounts, midUsd, pdas, toKit, usdToTicks } from "./guardfork.ts";
 import { guardedMarketOrder, initLimitsData, registerCallerData, Side, type TxInstruction } from "../lib/ix.ts";
 import { GUARD_ERRORS } from "../lib/errors.ts";
+import { ensureCaller, ensureLimits } from "./guardsetup.ts";
 
 const owner = await signer("alice");
 const agent = await signer("agent");
@@ -19,39 +20,8 @@ const name = (c: number | null) => (c === null ? "no code" : `${c} ${GUARD_ERROR
 const SYSTEM = "11111111111111111111111111111111";
 const exists = async (a: string) => (await rpc.getAccountInfo(address(a), { encoding: "base64" }).send()).value !== null;
 
-// ---- setup (idempotent) ----
-if (!(await exists(pdas.limits(trader)))) {
-  const rules = {
-    markets: [[0n, 2_000n], [39n, 100n]] as [bigint, bigint][], // SOL up to 20 SOL/order, NVDA 0.1 share/order
-    maxNotionalUsd: 500_000_000n, maxPositionNotionalUsd: 5_000_000_000n, // $500 / $5,000 in quote lots
-    priceBandBps: 500, maxLeverageX100: 1_000, dailyLossBudgetQuote: 200_000_000n, lossWindowSecs: 86_400,
-    weekendMode: 1, weekendMaxLeverageX100: 200, cooloffAfterLiqSecs: 0, loosenDelaySecs: 86_400,
-  };
-  const init: TxInstruction = {
-    programId: GUARD_PROGRAM_ID,
-    accounts: [
-      { pubkey: owner.address, isSigner: true, isWritable: true },
-      { pubkey: trader, isSigner: false, isWritable: false },
-      { pubkey: pdas.limits(trader), isSigner: false, isWritable: true },
-      { pubkey: SYSTEM, isSigner: false, isWritable: false },
-    ],
-    data: initLimitsData(rules),
-  };
-  console.log("init_limits", await send([toKit(init)], owner));
-  const reg: TxInstruction = {
-    programId: GUARD_PROGRAM_ID,
-    accounts: [
-      { pubkey: owner.address, isSigner: true, isWritable: true },
-      { pubkey: pdas.limits(trader), isSigner: false, isWritable: false },
-      { pubkey: pdas.caller(trader, agent.address), isSigner: false, isWritable: true },
-      { pubkey: SYSTEM, isSigner: false, isWritable: false },
-    ],
-    data: registerCallerData(agent.address, 0, 0n, 0n),
-  };
-  console.log("register_caller", await send([toKit(reg)], owner));
-  const del = await client.ixs.buildDelegateTrader({ traderWallet: owner.address as Authority, traderPdaIndex: 0, traderSubaccountIndex: 0, newPositionAuthority: address(pdas.guard(trader)) });
-  console.log("delegate_trader -> guard PDA", await send([del as never], owner));
-}
+await ensureLimits(client, owner, trader);
+await ensureCaller(owner, trader, agent.address, 0);
 
 // ---- orders ----
 async function tryOrder(symbol: string, side: "bid" | "ask", lots: bigint, label: string) {

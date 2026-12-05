@@ -8,6 +8,10 @@ const client = createPhoenixClient({ apiUrl: API_URL, rpcUrl: FORK_RPC, exchange
 const traderAccount = (await client.pda.getTraderAddress({ authority: owner.address as Authority, traderPdaIndex: 0, subaccountIndex: 0 })) as TraderAddress;
 const [logAuthorityAddress, globalConfigurationAddress] = await Promise.all([client.pda.getLogAuthorityAddress(), client.pda.getGlobalConfigurationAddress()]);
 console.log("owner", owner.address, "\ntrader account", traderAccount);
+if ((await rpc.getAccountInfo(address(traderAccount), { encoding: "base64" }).send()).value) {
+  console.log("already registered, skipping");
+  process.exit(0);
+}
 const ix = buildRegisterTraderIx({
   programAddress: client.pda.getProgramAddress(), logAuthorityAddress, globalConfigurationAddress,
   payer: owner.address, trader: owner.address as Authority, traderAccount, maxPositions: 128n, traderPdaIndex: 0, traderSubaccountIndex: 0,

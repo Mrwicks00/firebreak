@@ -4,9 +4,9 @@
 - [x] PDA as Phoenix position authority places a market order by CPI; over-cap refused (6001). See `docs/10-TESTING.md`.
 
 ## 0.5 No-money environment (see docs/10-TESTING.md)
-- [ ] Surfpool installed; local mainnet fork running on Helius RPC.
-- [ ] Firebreak program deploys to the fork; fake USDC funding script.
-- [ ] Phoenix trader account creatable on the fork (no invite) — verify first.
+- [x] Surfpool installed (v1.9.0, `.cache/bin`); local mainnet fork running on Helius RPC (`scripts/fork-start.sh`).
+- [x] Firebreak program deploys to the fork (`surfnet_writeProgram`); collateral funding script (`surfnet_setTokenAccount`) in `scripts/fork-setup.sh`.
+- [x] Phoenix trader account creatable on the fork without an invite: `register_trader` works; activation (capability flags) needs the delegated-onboarder step, emulated on the fork (docs/13).
 - [ ] Optional: confirm whether Phoenix devnet program `phDEVv4w6…` is live.
 
 ## 1. Harden the gate

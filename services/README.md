@@ -19,7 +19,10 @@ node run.ts                   # indexer loop + leaderboard API (needs HELIUS_RPC
 
 Safety: nothing here holds or loads a private key. Senders are an interface; the shipped one is a dry run. The RPC URL (it may carry an API key) is never logged.
 
+## `phoenix/` (real adapters and fork tooling, has npm dependencies)
+`@ellipsis-labs/rise` and `@solana/kit` live only in `services/phoenix` so the core stays dependency-free. Real adapters (`adapters.ts`): on-chain trader positions via the SDK decoder, Hawkeye `ViewMargin` equity, position-diff fill source, market resolver from Phoenix metadata, a `ForkSender` that signs with a throwaway fork key. Scenarios: `scripts/fork-e2e.sh setup|guard|copy` (see docs/10-TESTING.md).
+
 ## Not built (needs network or the operator's key)
-- A live `Sender` (signing and sending with the copy-engine key).
-- Adapters for Phoenix fills / equity / positions (`FillSource`, `EquityReader`, `PositionReader`, `MarketResolver`): they need Phoenix's HTTP API or the Rise TS SDK, which could not be installed or exercised offline. The interfaces are what the tests use.
+- A mainnet `Sender`: `ForkSender` signs with a throwaway fork key and only talks to the local fork; nothing signs on mainnet.
+- Mainnet fills stream (Phoenix WebSocket) for `FillSource`; the fork adapter uses position diffs. Equity, positions and markets adapters are real and run on the fork.
 - Wallet-link ("same funding source") detection: the `wallet_flags` table and its ranking effect exist; nothing fills it yet.

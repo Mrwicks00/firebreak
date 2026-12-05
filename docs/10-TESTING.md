@@ -86,3 +86,16 @@ Run: see `RUN-gate-test.md`.
 - Leaderboard: stats, exclusion rules, risk-adjusted order, flags, signed claim (bad signature, wrong wallet, replay, takeover), HTTP routes and error codes.
 - Agent: decisions, every guard code has an explanation and next step, refusals and network failures explained differently.
 - Not verified here: anything against a live RPC, the Phoenix HTTP API or a real signer (no network, no key).
+
+## Task 0.5 results (2026-12-05): local mainnet fork with Phoenix's real programs and markets
+Run it: `./scripts/fork-start.sh` (own terminal) then `./scripts/fork-e2e.sh setup | guard | copy`. Surfpool v1.9.0 forks mainnet through the Helius RPC (URL passed by environment variable only). Reproduced from a fresh fork.
+- **Deploy and fund:** guard written to the fork with `surfnet_writeProgram`; throwaway wallets (keys in gitignored `.cache/fork-keys.json`) get SOL from the airdrop and Phoenix's collateral token from `surfnet_setTokenAccount`. No real funds anywhere.
+- **Trader creation:** `register_trader` needs only a payer; the new trader has capabilities `CAN_PLACE_LIMIT | CAN_PLACE_MARKET` and a deposit fails (`CapabilityDenied`, 0x4001). Mainnet activates it through a delegated trader onboarder (invite flow). On the fork the onboarder permission account (PDA `["permission", risk_authority, onboarder]`, bit 4) is planted with `surfnet_setAccount` and the real `onboard_trader_delegated` instruction runs, so the program-side path is the real one.
+- **Guard against live Phoenix state (`e2e-guard.ts`):** guarded SOL market order allowed and filled on the real order book; 50 SOL order refused 6001; NVDA order refused **6009** from the real mainnet asset-map flags (`is_commodity` and `is_commodities_after_hours` set; 59 of 115 markets closed on Saturday 2026-12-05).
+- **Copy engine end to end (`e2e-copy.ts`), real adapters, no fakes:** follower owner raises the loosen delay to 72h (6014 otherwise), registers the copy engine as caller, follows the leader (50% size, $100 max loss); the real indexer reads the `Followed` event from the fork; the leader trades directly on Phoenix; the position-diff fill source sees it; the engine sizes from Hawkeye `ViewMargin` equity and sends through the guard. Open copied (follower +199/200 lots), close copied reduce-only, a 100 SOL leader position refused 6001 (recorded, not retried), reconciler refused 6001 as well.
+- **Fork behaviours that matter:**
+  1. Phoenix's margin view needs a compute limit well above 200k (set 1.4M).
+  2. Oracle accounts are copied from mainnet on first read and do not refresh while the fork clock runs, so a free-running fork makes the mark price age past the guard's freshness window (**6013 MarkPriceStale**). `--block-production-mode transaction` (a slot per transaction) avoids it. A paused clock stops confirmations.
+  3. Surfpool sometimes answers `Internal error` the first time a large Phoenix account is read; the setup retries.
+  4. Phoenix's public API and WebSocket only know mainnet, so on the fork the adapters read on-chain state (SDK decoders + Hawkeye) and use the API only for market metadata.
+- **Not done:** fee-paying copy (leader operator registration + Flight builder onboarding on the fork); devnet check of `phDEVv4w...`.

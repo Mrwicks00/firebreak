@@ -171,6 +171,8 @@ export function rulesBytes(r: Rules, w = new Writer()): Writer {
 
 export const initLimitsData = (r: Rules): Uint8Array => rulesBytes(r, new Writer().u8(IX.INIT_LIMITS)).finish();
 
+export const tightenLimitsData = (r: Rules): Uint8Array => rulesBytes(r, new Writer().u8(IX.TIGHTEN_LIMITS)).finish();
+
 export function registerCallerData(caller: string, role: number, maxNotionalUsd: bigint, expiresTs: bigint): Uint8Array {
   return new Writer().u8(IX.REGISTER_CALLER).bytes(decodeBase58(caller)).u8(role).u64(maxNotionalUsd).i64(expiresTs).finish();
 }
@@ -247,6 +249,26 @@ export function orderAccounts(
     );
   }
   return accts;
+}
+
+/** `follow`: the order-path layout with the owner as the (writable) signer, plus the copy link, system program and, when the leader charges a fee, the operator registration PDA. */
+export function followInstruction(
+  programId: string,
+  traderAccount: string,
+  owner: string,
+  mk: MarketAccounts,
+  p: Omit<FollowParams, "globalTraderIndexCount" | "activeTraderBufferCount">,
+): TxInstruction {
+  const pda = guardPdas(programId);
+  const accounts = orderAccounts(programId, traderAccount, owner, mk);
+  accounts[9] = m(owner, true, true);
+  accounts.push(m(pda.copy(traderAccount, p.leaderTrader), true), m("11111111111111111111111111111111"));
+  if (p.leaderOperator) accounts.push(m(pda.operator(p.leaderOperator)));
+  return {
+    programId,
+    accounts,
+    data: followData({ ...p, globalTraderIndexCount: mk.globalTraderIndex.length, activeTraderBufferCount: mk.activeTraderBuffer.length }),
+  };
 }
 
 export function guardedMarketOrder(
