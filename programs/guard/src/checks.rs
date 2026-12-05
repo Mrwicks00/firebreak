@@ -6,7 +6,7 @@
 //! sections 4 and 9 at the marked spots.
 
 use crate::errors::GuardError;
-use crate::state::Limits;
+use crate::state::{Limits, WEEKEND_BLOCK, WEEKEND_REDUCED};
 
 /// Marks older than this cannot be used to verify the price band. Kept below Phoenix's own
 /// stale-mark limit (its margin views fail between 40 and 60 slots in the local fixture) so the
@@ -30,6 +30,8 @@ pub struct PreTrade {
     pub equity: i64,
     /// Caller's own notional cap; 0 = none beyond the owner's.
     pub caller_max_notional: u64,
+    /// Phoenix reports the market's session as closed (after-hours commodity/RWA market).
+    pub session_closed: bool,
 }
 
 /// Order notional in quote lots: base lots x price ticks x tick size. `None` on overflow.
@@ -68,20 +70,36 @@ pub fn pre_mark(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     }
     let px = i.price_ticks.ok_or(GuardError::OutsidePriceBand)? as u128;
     let mark = i.mark_ticks as u128;
-    let allowed = mark * l.price_band_bps as u128 / 10_000;
+    // Weekend mode 2 halves the band while the session is closed.
+    let band = if i.session_closed && l.weekend_mode == WEEKEND_REDUCED { l.price_band_bps as u128 / 2 } else { l.price_band_bps as u128 };
+    let allowed = mark * band / 10_000;
     if px > mark + allowed || px + allowed < mark {
         return Err(GuardError::OutsidePriceBand);
     }
     Ok(())
 }
 
-/// Stage 3, needs equity: loss budget (6). Weekend (7) and cool-off (8) are inserted after it
-/// in sections 4 and 9.
+/// Stage 3, needs equity: loss budget (6), then weekend (7). Cool-off (8) is inserted after it
+/// in section 9.
 pub fn pre_loss(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     if (i.equity as i128) < (l.window_start_equity as i128) - (l.daily_loss_budget_quote as i128) {
         return Err(GuardError::LossBudgetHit);
     }
+    // 7. weekend mode 1: no risk-increasing orders while Phoenix has the session closed.
+    if i.session_closed && l.weekend_mode == WEEKEND_BLOCK {
+        return Err(GuardError::WeekendRiskBlocked);
+    }
     Ok(())
+}
+
+/// Leverage cap in force: the weekend cap replaces the normal one while mode 2 is active and
+/// the session is closed (never loosens it).
+pub fn effective_max_leverage_x100(l: &Limits, session_closed: bool) -> u16 {
+    if session_closed && l.weekend_mode == WEEKEND_REDUCED {
+        l.max_leverage_x100.min(l.weekend_max_leverage_x100)
+    } else {
+        l.max_leverage_x100
+    }
 }
 
 /// All pre-trade stages in spec order (the pipeline runs them separately, with reads between).
@@ -92,7 +110,7 @@ pub fn pre_trade(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
 }
 
 /// Checks 3 (position notional cap) and 5 (leverage), on the position after the order.
-pub fn post_trade(l: &Limits, position_value: i64, equity: i64) -> Result<(), GuardError> {
+pub fn post_trade(l: &Limits, position_value: i64, equity: i64, session_closed: bool) -> Result<(), GuardError> {
     let pos = position_value.unsigned_abs();
     if pos > l.max_position_notional_usd {
         return Err(GuardError::OverNotional);
@@ -101,7 +119,7 @@ pub fn post_trade(l: &Limits, position_value: i64, equity: i64) -> Result<(), Gu
         return Ok(());
     }
     // leverage_x100 = pos * 100 / equity must be <= max_leverage_x100
-    if equity <= 0 || (pos as u128) * 100 > (equity as u128) * (l.max_leverage_x100 as u128) {
+    if equity <= 0 || (pos as u128) * 100 > (equity as u128) * (effective_max_leverage_x100(l, session_closed) as u128) {
         return Err(GuardError::OverLeverage);
     }
     Ok(())

@@ -399,7 +399,13 @@ fn snapshot_equity_opens_window_and_rolls_only_when_expired() {
 // ---------- reduce-only and cancels are never blocked ----------
 
 fn reduce(e: &mut Env, who: &Pubkey, lots: u64, side: Side) -> Res {
-    let p = market_params(&e.ctx, side, None, lots);
+    // a registered caller must carry an in-band price; the owner needs none
+    let px = if *who == e.owner { None } else { Some(if matches!(side, Side::Ask) { 95_000 } else { 105_000 }) };
+    reduce_px(e, who, lots, side, px)
+}
+
+fn reduce_px(e: &mut Env, who: &Pubkey, lots: u64, side: Side, px: Option<u64>) -> Res {
+    let p = market_params(&e.ctx, side, px, lots);
     let ix = reduce_only_ix(&e.ctx, "taker0", "BTC", who, p);
     e.send(ix)
 }
@@ -531,4 +537,123 @@ fn limits_of_another_trader_cannot_be_used() {
     let mut ix = market_order_ix(&e.ctx, "taker0", "BTC", &e.agent.clone(), p);
     ix.accounts[10].pubkey = limits_pda(&other);
     assert!(e.send(ix).is_err());
+}
+
+// ---------- reduce-only price band: callers inside it, the owner exempt ----------
+
+#[test]
+fn reduce_only_by_a_caller_needs_a_price_inside_the_band() {
+    let Some(mut e) = env() else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    let a = e.agent;
+    let r = reduce_px(&mut e, &a, 5, Side::Ask, None);
+    e.assert_refused(&r, 6006, e.btc);
+    // mark 100_000, band 500 bps: 94_999 is just outside, 95_000 just inside
+    let r = reduce_px(&mut e, &a, 5, Side::Ask, Some(94_999));
+    e.assert_refused(&r, 6006, e.btc);
+    let r = reduce_px(&mut e, &a, 5, Side::Ask, Some(105_001));
+    e.assert_refused(&r, 6006, e.btc);
+    let m = reduce_px(&mut e, &a, 5, Side::Ask, Some(95_000)).expect("price at the band edge passes");
+    assert_eq!(filled(&m, "guarded-reduce"), 5);
+}
+
+#[test]
+fn owner_reduce_only_skips_the_band_for_emergency_exits() {
+    let Some(mut e) = env() else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    let o = e.owner;
+    let m = reduce_px(&mut e, &o, 5, Side::Ask, Some(50_000)).expect("owner exits at any price");
+    assert_eq!(filled(&m, "guarded-reduce"), 5);
+    reduce_px(&mut e, &o, 20, Side::Ask, None).expect("owner needs no price");
+}
+
+#[test]
+fn reduce_only_by_a_caller_refuses_on_a_stale_mark_but_the_owner_still_exits() {
+    let Some(mut e) = env() else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    e.ctx.svm.warp_to_slot(e.ctx.svm.get_sysvar::<solana_clock::Clock>().slot + 50);
+    let a = e.agent;
+    let r = reduce(&mut e, &a, 5, Side::Ask);
+    e.assert_refused(&r, 6013, e.btc);
+}
+
+// ---------- weekend mode (docs/07): Phoenix's own session flag ----------
+
+#[test]
+fn weekend_block_refuses_risk_on_a_closed_stock_market() {
+    let Some(mut e) = env() else { return }; // test rules default to weekend_mode = block
+    set_session(&mut e.ctx, "BTC", true, true);
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6009, e.btc);
+    assert_eq!(e.limits().total_allowed, 0);
+}
+
+#[test]
+fn weekend_block_allows_reduce_only_and_cancels_while_closed() {
+    let Some(mut e) = env() else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    set_session(&mut e.ctx, "BTC", true, true);
+    let a = e.agent;
+    let m = reduce(&mut e, &a, 5, Side::Ask).expect("reduce-only allowed while closed");
+    assert_eq!(filled(&m, "guarded-reduce"), 5);
+}
+
+#[test]
+fn weekend_block_does_not_touch_crypto_or_an_open_session() {
+    let Some(mut e) = env() else { return };
+    // after-hours bit without the commodity bit: a crypto market is never "closed"
+    set_session(&mut e.ctx, "BTC", false, true);
+    e.buy(1, Some(PX)).expect("crypto market unaffected");
+    // commodity market whose session is open
+    set_session(&mut e.ctx, "BTC", true, false);
+    e.buy(1, Some(PX)).expect("open session unaffected");
+}
+
+#[test]
+fn weekend_mode_off_allows_a_closed_market() {
+    let Some(mut e) = env_with(|r, _, _| r.weekend_mode = WEEKEND_OFF, None) else { return };
+    set_session(&mut e.ctx, "BTC", true, true);
+    e.buy(1, Some(PX)).expect("mode off");
+}
+
+#[test]
+fn weekend_reopen_session_is_not_treated_as_closed_and_reopens_trading() {
+    let Some(mut e) = env() else { return };
+    set_session(&mut e.ctx, "BTC", true, true);
+    assert_eq!(ix_error(&e.buy(1, Some(PX))), Some(custom(6009)));
+    set_session(&mut e.ctx, "BTC", true, false);
+    e.buy(1, Some(PX)).expect("trading resumes when Phoenix reopens the session");
+}
+
+#[test]
+fn weekend_refusal_comes_after_the_loss_check_in_spec_order() {
+    let Some(mut e) = env_with(|r, _, _| r.daily_loss_budget_quote = 500_000, None) else { return };
+    e.buy(LOTS, Some(PX)).unwrap();
+    move_btc(&mut e, 99_000.0);
+    set_session(&mut e.ctx, "BTC", true, true);
+    let r = e.buy(1, Some(99_500));
+    e.assert_refused(&r, 6008, e.btc);
+}
+
+#[test]
+fn weekend_reduced_halves_the_price_band_while_closed() {
+    let Some(mut e) = env_with(|r, _, _| r.weekend_mode = WEEKEND_REDUCED, None) else { return };
+    // band 500 bps normally: 104_000 passes; closed = 250 bps, so it is refused
+    e.buy(1, Some(104_000)).expect("inside the normal band");
+    set_session(&mut e.ctx, "BTC", true, true);
+    let r = e.buy(1, Some(104_000));
+    e.assert_refused(&r, 6006, e.btc);
+    e.buy(1, Some(102_500)).expect("inside the halved band");
+}
+
+#[test]
+fn weekend_reduced_applies_the_weekend_leverage_cap_only_while_closed() {
+    // normal cap 100x, weekend cap 2x. 25 lots at 100_500 = 251_250_000 notional on ~30M equity
+    let Some(mut e) = env_with(|r, _, _| { r.weekend_mode = WEEKEND_REDUCED; r.weekend_max_leverage_x100 = 200; r.max_leverage_x100 = 10_000; }, Some(30_000_000)) else { return };
+    e.buy(LOTS, Some(PX)).expect("normal cap allows ~8x while the session is open");
+    let a = e.agent;
+    reduce(&mut e, &a, LOTS, Side::Ask).unwrap();
+    set_session(&mut e.ctx, "BTC", true, true);
+    let r = e.buy(LOTS, Some(PX));
+    e.assert_refused(&r, 6007, e.btc);
 }

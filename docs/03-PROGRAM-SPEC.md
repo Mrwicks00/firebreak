@@ -118,3 +118,9 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 - Limit order + cancel via PDA authority: both work and are tested.
 - Compute for checks + Hawkeye reads + CPI: 211,808 CU worst-case prototype path (limit 1.4M).
 - Errors are enforced against the table above by `programs/guard/tests/spec.rs` (it parses this file).
+
+### Section 4 implementation notes
+- Weekend "closed" = Phoenix asset flags `is_commodity && is_commodities_after_hours` in the perp asset map (account 6, must be Phoenix-owned). `reopen` is not closed.
+- Check 7 (6009, mode 1) runs right after the loss check. Mode 2 halves `price_band_bps` in the band check and uses `min(max_leverage, weekend_max_leverage)` in the post-trade leverage check.
+- `guarded_reduce_only`: owner = no band; registered caller must send a price inside the band (fresh mark required), else 6006 / 6013.
+- Gap: leverage is checked for the traded market only (Hawkeye's ViewMargin has no account-wide notional).

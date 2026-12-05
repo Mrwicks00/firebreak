@@ -5,6 +5,7 @@
 //!  6 perp_asset_map  7 orderbook  8 spline_collection  9 caller (signer)  10 limits (w)  11 caller PDA  12.. tail
 
 use phoenix_rise::accounts::orderbook::Orderbook;
+use phoenix_rise::accounts::perp_asset_map::PerpAssetMap;
 use phoenix_rise::ix;
 use phoenix_rise::ix::types::{CancelId, FifoOrderId, OrderFlags};
 use pinocchio::account_info::AccountInfo;
@@ -65,6 +66,11 @@ impl<'a> Ctx<'a> {
             msg!("guard: orderbook not owned by Phoenix");
             return Err(ProgramError::IllegalOwner);
         }
+        // The session flag is read from the asset map, so it must be Phoenix's own account too.
+        if accounts[6].owner() != &ix::PHOENIX_PROGRAM_ID.to_bytes() {
+            msg!("guard: perp asset map not owned by Phoenix");
+            return Err(ProgramError::IllegalOwner);
+        }
         Ok(Self {
             phoenix_program: &accounts[0],
             hawkeye_program: &accounts[1],
@@ -90,6 +96,23 @@ impl<'a> Ctx<'a> {
         let ob = Orderbook::try_from_account_bytes(&data).map_err(|_| ProgramError::InvalidAccountData)?;
         let h = ob.header();
         Ok((h.asset_id() as u64, h.tick_size_in_quote_lots_per_base_lot().as_inner()))
+    }
+
+    /// True when Phoenix itself has the asset in an after-hours session: a commodity/RWA market
+    /// whose `is_commodities_after_hours` flag is set in the perp asset map. Crypto markets are
+    /// never closed. Fails closed (error) if the asset is not in the map.
+    pub fn session_closed(&self, asset_id: u64) -> Result<bool, ProgramError> {
+        let data = self.perp_asset_map.try_borrow_data()?;
+        let map = PerpAssetMap::try_from_account_bytes(&data).map_err(|_| ProgramError::InvalidAccountData)?;
+        for entry in map.iter() {
+            let entry = entry.map_err(|_| ProgramError::InvalidAccountData)?;
+            if entry.metadata.static_market_params().asset_id() as u64 == asset_id {
+                let f = entry.metadata.asset_flags();
+                return Ok(f.is_commodity && f.is_commodities_after_hours);
+            }
+        }
+        msg!("guard: asset not in Phoenix asset map");
+        Err(ProgramError::InvalidAccountData)
     }
 
     fn trader_view_infos(&self) -> Vec<&'a AccountInfo> {

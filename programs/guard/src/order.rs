@@ -80,6 +80,7 @@ pub fn run_guarded(
         slot,
         equity: 0,
         caller_max_notional: auth.caller_max_notional,
+        session_closed: ctx.session_closed(asset_id)?,
     };
     if let Err(e) = checks::pre_static(&limits, &pre) {
         return Err(refuse_with(&limits, e));
@@ -115,7 +116,7 @@ pub fn run_guarded(
 
     let after = ctx.view_margin()?;
     let position = ctx.view_asset(asset_id as u32)?;
-    if let Err(e) = checks::post_trade(&limits, position.position_value_quote_lots, after.effective_collateral_quote_lots) {
+    if let Err(e) = checks::post_trade(&limits, position.position_value_quote_lots, after.effective_collateral_quote_lots, pre.session_closed) {
         return Err(refuse_with(&limits, e));
     }
 

@@ -56,3 +56,11 @@ Run: see `RUN-gate-test.md`.
 - Compute: allowed guarded market order (static checks, ViewBbo, ViewMargin, CPI, ViewMargin, ViewMarginForAsset) = **135,602 CU**.
 - Fixture facts: BTC asset id 0 (tick 100), SOL asset id 2 (tick 10); default equity 1e13 quote lots. Phoenix's oracle-update helper exceeds 200k CU once a trader holds a position, so loss tests move the spline price only.
 - Not covered yet: weekend (6009), cool-off (6010), copy (7xxx), escape hatch (8001); `total_refused` stays 0 by design (see docs/03).
+
+## Section 4 results (weekend mode, LiteSVM, Phoenix mainnet binaries)
+- Closed = Phoenix asset-map flags `is_commodity && is_commodities_after_hours`. Tests set those bits on the BTC entry (the byte is located by probing Phoenix's own decoder), so the market behaves as a closed stock perp.
+- Mode 1: risk-increasing order on a closed stock market -> 6009 + one refusal event; reduce-only and open-session/crypto (flag without `is_commodity`) pass; mode 0 passes; refusal order is loss (6008) before weekend (6009).
+- Mode 2: price band halves and the weekend leverage cap applies only while closed.
+- Reduce-only by a registered caller needs a price inside the band (no price / outside / stale mark refuse); the owner is exempt.
+- The perp asset map must be owned by Phoenix (else `IllegalOwner`), so a fake map cannot hide a closed session.
+- Not covered: the flag only changes when Phoenix's market authority updates it; the guard trusts that state. Leverage is per-market because Hawkeye's margin view returns no account-wide notional (only aggregate margin).

@@ -31,9 +31,10 @@
 - [x] Tests for every code in this section (6001-6008, 6011-6013) + reduce-only always passes (92 tests; 6009/6010 come with their checks).
 
 ## 4. Weekend mode
-- [ ] Market classification map (stock/ETF vs crypto).
-- [ ] Closed-session detection (on-chain flag or schedule fallback).
-- [ ] Modes 1 (block) and 2 (reduced caps); tests with clock warp.
+- [x] Market classification: Phoenix's own `is_commodity` asset flag (no static map needed).
+- [x] Closed-session detection: Phoenix's `is_commodities_after_hours` flag in the perp asset map (no schedule fallback; docs/13 Q5 answered).
+- [x] Modes 1 (block, 6009) and 2 (band x0.5, weekend leverage cap); tests flip Phoenix's session flag (the signal is state, not wall clock, so no clock warp).
+- [x] Reduce-only by a registered caller now needs an in-band price; the owner is exempt.
 
 ## 5. Copy trading (on-chain)
 - [ ] `follow` / `unfollow`, CopyLink with size ratio, max loss, start equity.

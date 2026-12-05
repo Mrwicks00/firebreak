@@ -48,6 +48,7 @@ fn pre() -> PreTrade {
         slot: 200,
         equity: 10_000,
         caller_max_notional: 0,
+        session_closed: false,
     }
 }
 
@@ -353,21 +354,21 @@ fn check_order_follows_spec_order() {
 fn post_trade_position_cap_6005() {
     let mut l = limits();
     l.max_position_notional_usd = 1_000;
-    assert_eq!(post_trade(&l, 1_000, 10_000), Ok(()));
-    assert_eq!(post_trade(&l, -1_000, 10_000), Ok(()), "shorts count by absolute value");
-    assert_eq!(post_trade(&l, 1_001, 10_000), Err(GuardError::OverNotional));
-    assert_eq!(post_trade(&l, -1_001, 10_000), Err(GuardError::OverNotional));
+    assert_eq!(post_trade(&l, 1_000, 10_000, false), Ok(()));
+    assert_eq!(post_trade(&l, -1_000, 10_000, false), Ok(()), "shorts count by absolute value");
+    assert_eq!(post_trade(&l, 1_001, 10_000, false), Err(GuardError::OverNotional));
+    assert_eq!(post_trade(&l, -1_001, 10_000, false), Err(GuardError::OverNotional));
 }
 
 #[test]
 fn post_trade_leverage_boundary_6007() {
     let l = limits(); // 5x
-    assert_eq!(post_trade(&l, 50_000, 10_000), Ok(()), "exactly 5x passes");
-    assert_eq!(post_trade(&l, 50_001, 10_000), Err(GuardError::OverLeverage));
-    assert_eq!(post_trade(&l, -50_001, 10_000), Err(GuardError::OverLeverage));
-    assert_eq!(post_trade(&l, 1, 0), Err(GuardError::OverLeverage), "no equity, any position refuses");
-    assert_eq!(post_trade(&l, 1, -5), Err(GuardError::OverLeverage));
-    assert_eq!(post_trade(&l, 0, 0), Ok(()), "flat account passes");
+    assert_eq!(post_trade(&l, 50_000, 10_000, false), Ok(()), "exactly 5x passes");
+    assert_eq!(post_trade(&l, 50_001, 10_000, false), Err(GuardError::OverLeverage));
+    assert_eq!(post_trade(&l, -50_001, 10_000, false), Err(GuardError::OverLeverage));
+    assert_eq!(post_trade(&l, 1, 0, false), Err(GuardError::OverLeverage), "no equity, any position refuses");
+    assert_eq!(post_trade(&l, 1, -5, false), Err(GuardError::OverLeverage));
+    assert_eq!(post_trade(&l, 0, 0, false), Ok(()), "flat account passes");
 }
 
 #[test]
@@ -379,4 +380,43 @@ fn loss_window_rolls_only_when_expired_or_unset() {
     assert!(window_expired(&l, 5), "unset window counts as expired");
     roll_window(&mut l, 5_000, 42);
     assert_eq!((l.window_start_ts, l.window_start_equity), (5_000, 42));
+}
+
+// ---------- weekend (section 4) ----------
+
+#[test]
+fn weekend_block_refuses_only_when_closed_and_after_loss() {
+    let mut l = Limits::new([1; 32], [2; 32], &rules());
+    l.weekend_mode = WEEKEND_BLOCK;
+    let mut i = pre();
+    assert_eq!(pre_loss(&l, &i), Ok(()));
+    i.session_closed = true;
+    assert_eq!(pre_loss(&l, &i), Err(GuardError::WeekendRiskBlocked));
+    l.weekend_mode = WEEKEND_OFF;
+    assert_eq!(pre_loss(&l, &i), Ok(()));
+    l.weekend_mode = WEEKEND_BLOCK;
+    l.window_start_equity = 100_000;
+    l.daily_loss_budget_quote = 1;
+    assert_eq!(pre_loss(&l, &i), Err(GuardError::LossBudgetHit), "loss check precedes weekend");
+}
+
+#[test]
+fn weekend_reduced_halves_band_and_caps_leverage_only_when_closed() {
+    let mut l = Limits::new([1; 32], [2; 32], &rules());
+    l.weekend_mode = WEEKEND_REDUCED;
+    l.price_band_bps = 500;
+    l.max_leverage_x100 = 1_000;
+    l.weekend_max_leverage_x100 = 200;
+    let mut i = pre();
+    i.price_ticks = Some(104_000);
+    assert_eq!(pre_mark(&l, &i), Ok(()));
+    i.session_closed = true;
+    assert_eq!(pre_mark(&l, &i), Err(GuardError::OutsidePriceBand));
+    i.price_ticks = Some(102_500);
+    assert_eq!(pre_mark(&l, &i), Ok(()));
+    assert_eq!(post_trade(&l, 30_000, 10_000, false), Ok(()), "3x ok when open");
+    assert_eq!(post_trade(&l, 30_000, 10_000, true), Err(GuardError::OverLeverage), "3x over the 2x weekend cap");
+    assert_eq!(post_trade(&l, 20_000, 10_000, true), Ok(()));
+    l.weekend_max_leverage_x100 = 5_000;
+    assert_eq!(effective_max_leverage_x100(&l, true), 1_000, "weekend cap never loosens");
 }

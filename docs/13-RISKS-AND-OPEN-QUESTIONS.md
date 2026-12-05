@@ -5,7 +5,7 @@
 2. **[ANSWERED 2026-12-05: both work via PDA, tested]** **Limit orders + cancels via PDA:** gate proved market orders only.
 3. **Mainnet activation:** can a PDA (and a smart-account vault) be the activated trader authority / position authority on mainnet? Invite POST takes `{authority, code}` unsigned — try with a real invite code.
 4. **[ANSWERED 2026-12-05: 211,808 CU worst-case prototype path]** **Compute budget:** checks + Hawkeye read + Phoenix CPI in one tx.
-5. **Closed-session flag:** is there an on-chain signal, or do we use the schedule fallback?
+5. **Closed-session flag:** ANSWERED (section 4): yes. Phoenix's perp asset map carries per-asset `is_commodity` / `is_commodities_after_hours` / `is_commodities_reopen` flags, written by Phoenix's `UpdateCommodityMarketState`. The guard reads them; no schedule or Config map is needed. `reopen` (post-only) is not treated as closed.
 6. **Smart-account policy:** can Squads v4 or Swig pin a withdraw destination for a keeper role?
 
 ## Product risks

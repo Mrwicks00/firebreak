@@ -344,3 +344,45 @@ pub fn withdraw_collateral(ctx: &mut SdkLocalnetContext, actor: &str, amount: u6
     let ix = create_withdraw_funds_ix(p).expect("withdraw ix");
     ctx.send_instructions(vec![ix.into()], "payer", "withdraw-collateral");
 }
+
+// ---------- Phoenix session state (weekend mode) ----------
+
+/// Put `symbol`'s Phoenix session flags in the perp asset map: `commodity` = RWA/stock-style
+/// market, `after_hours` = Phoenix has the session closed. The flag byte is located by
+/// probing the entry's own bytes through Phoenix's decoder, so no layout offsets are hardcoded.
+pub fn set_session(ctx: &mut SdkLocalnetContext, symbol: &str, commodity: bool, after_hours: bool) {
+    use phoenix_rise::accounts::perp_asset_map::PerpAssetMap;
+    let map_key = order_accounts(ctx, "taker0", symbol, &Pubkey::default())[6].pubkey;
+    let mut acct = ctx.svm.get_account(&map_key).expect("asset map");
+    let (asset, _) = market_info(ctx, symbol);
+    let flags_of = |data: &[u8]| {
+        // None when a probe byte corrupts the entry (the asset no longer decodes)
+        let map = PerpAssetMap::try_from_account_bytes(data).ok()?;
+        let e = map
+            .iter()
+            .filter_map(|e| e.ok())
+            .find(|e| e.metadata.static_market_params().asset_id() as u64 == asset)?;
+        Some((e.metadata.asset_flags().bits, e.metadata.as_bytes().to_vec()))
+    };
+    let (bits, layout) = flags_of(&acct.data).expect("asset in map");
+    let start = acct.data.windows(layout.len()).position(|w| w == layout.as_slice()).expect("entry bytes");
+    let mut off = None;
+    for i in 0..layout.len() {
+        let mut probe = acct.data.clone();
+        probe[start + i] ^= 0b1000_0000;
+        if flags_of(&probe).is_some_and(|(b2, _)| b2 != bits) {
+            off = Some(start + i);
+            break;
+        }
+    }
+    let off = off.expect("asset_flags byte");
+    let mut b = acct.data[off] & !0b101;
+    if commodity {
+        b |= 0b001;
+    }
+    if after_hours {
+        b |= 0b100;
+    }
+    acct.data[off] = b;
+    ctx.svm.set_account(map_key, acct).expect("write asset map");
+}

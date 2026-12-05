@@ -1,14 +1,18 @@
 //! `guarded_reduce_only` (allowed caller or owner): close or reduce a position. The guard forces
 //! Phoenix's own `ReduceOnly` flag, so Phoenix itself guarantees the order cannot grow the
 //! position; because of that it skips size/band/leverage/loss/weekend checks and works while
-//! paused. Accounts: see `phoenix.rs` layout.
+//! paused. A registered caller must still send a price inside the price band (no price refuses
+//! with `OutsidePriceBand`, a stale mark with `MarkPriceStale`), so a compromised caller key
+//! cannot flatten at any price; the owner is exempt, for emergency exits. Accounts: see
+//! `phoenix.rs` layout.
 
 use pinocchio::ProgramResult;
 use pinocchio::account_info::AccountInfo;
 
 use super::guarded_market_order::Params;
 use crate::events::{self, OrderAllowed, TAG_ORDER_ALLOWED};
-use crate::order::{authorize_or_refuse, load_bound_limits};
+use crate::checks::{self, PreTrade};
+use crate::order::{authorize_or_refuse, load_bound_limits, refuse};
 use crate::phoenix::{Ctx, FLAGS_REDUCE_ONLY, log_matching_response};
 use crate::util::{clock, save_limits};
 
@@ -19,6 +23,26 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let (now, _) = clock()?;
     let (asset_id, _) = ctx.market_info()?;
     let auth = authorize_or_refuse(&ctx, &limits, asset_id, now, true)?;
+    if !auth.is_owner {
+        let (_, tick_size) = ctx.market_info()?;
+        let (_, slot) = clock()?;
+        let bbo = ctx.view_bbo()?;
+        let pre = PreTrade {
+            asset_id,
+            base_lots: p.num_base_lots,
+            price_ticks: p.price_in_ticks,
+            tick_size,
+            mark_ticks: bbo.mark_price_ticks,
+            mark_slot: bbo.mark_price_last_updated_slot,
+            slot,
+            equity: 0,
+            caller_max_notional: 0,
+            session_closed: ctx.session_closed(asset_id)?,
+        };
+        if let Err(e) = checks::pre_mark(&limits, &pre) {
+            return Err(refuse(&limits, &auth.caller_key, asset_id, e, now));
+        }
+    }
     ctx.place_market(p.args(FLAGS_REDUCE_ONLY))?;
     log_matching_response("guarded-reduce", ctx.phoenix_program);
     limits.total_allowed = limits.total_allowed.saturating_add(1);

@@ -13,6 +13,8 @@ pub struct Authorized {
     pub caller_key: [u8; 32],
     /// 0 = no sub-cap.
     pub caller_max_notional: u64,
+    /// The signer is the account owner (not a registered caller).
+    pub is_owner: bool,
 }
 
 /// `Err(GuardError::CallerNotAllowed)` is reported as a refusal event by the caller; a missing
@@ -27,7 +29,7 @@ pub fn authorize(
     require_signer(signer)?;
     let key = *signer.key();
     if allow_owner && key == limits.owner {
-        return Ok(Ok(Authorized { caller_key: key, caller_max_notional: 0 }));
+        return Ok(Ok(Authorized { caller_key: key, caller_max_notional: 0, is_owner: true }));
     }
     let (expected, _) = find_program_address(&[CALLER, &limits.trader_account, &key], &crate::ID);
     if &expected != caller_pda.key() || caller_pda.owner() != &crate::ID || caller_pda.data_len() < Caller::LEN {
@@ -40,5 +42,5 @@ pub fn authorize(
     if caller.key != key || (caller.expires_ts != 0 && now >= caller.expires_ts) {
         return Ok(Err(GuardError::CallerNotAllowed));
     }
-    Ok(Ok(Authorized { caller_key: key, caller_max_notional: caller.max_notional_usd }))
+    Ok(Ok(Authorized { caller_key: key, caller_max_notional: caller.max_notional_usd, is_owner: false }))
 }
