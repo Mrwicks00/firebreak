@@ -10,7 +10,8 @@ const PHOENIX = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih";
 const FLIGHT_PERMISSION_TEMPLATE = "J1sGrEMLTyvRHjqcYTJ6jscpvN2J4hc6t9HXZW4LVZhb"; // real mainnet account, cloned lazily
 const who = process.argv[2] ?? "alice";
 
-const owner = await signer(who);
+// `addr:<authority>`: the trader authority is a PDA (escape-hatch exit PDA); it never signs here.
+const owner = who.startsWith("addr:") ? { address: who.slice(5) } : await signer(who);
 const onboarder = await signer("onboarder");
 await airdrop(onboarder.address);
 const client = createPhoenixClient({ apiUrl: API_URL, rpcUrl: FORK_RPC, exchangeMetadata: { stream: false } });

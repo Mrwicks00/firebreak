@@ -10,6 +10,7 @@ Pinocchio program; all Phoenix calls via `phoenix_rise::ix::cpi::phoenix::*` wit
 | Caller | `["caller", trader_account, caller_pubkey]` | allowlisted key (agent, operator, copy engine) + its own sub-caps |
 | CopyLink | `["copy", trader_account, leader_trader_account]` | follow relationship |
 | Operator | `["operator", operator_pubkey]` | operator profile, builder code, fee |
+| Exit | `["exit", owner]` | escape-hatch exit authority: Phoenix authority of an opt-in trader account; holds `home`, queued home change, delay (docs/08) |
 | Config | `["config"]` | program admin-free config (pause flag owned by nobody; constants only) |
 
 ## State
@@ -60,6 +61,10 @@ struct Operator { authority: Pubkey, builder_code: Pubkey, fee_bps: u16, name: [
 | `pause` / `unpause` | owner | kill switch (unpause is a loosening → delay) |
 | `revoke` | owner | mark paused, close callers; owner then re-delegates Phoenix authority to self |
 | `snapshot_equity` | anyone | roll the loss window: read Hawkeye margin, reset window |
+| `escape_enable` (18) | owner | opt in: bind exit PDA + home wallet (delay >= 24h), delegate Phoenix position authority to the guard PDA |
+| `escape_deposit` (19) | owner | vault token account -> Phoenix deposit, signed by the exit PDA |
+| `escape_withdraw` (20) | owner or keeper (role 3) | Phoenix withdraw to the vault, forwarded to `home`'s token account in the same tx (8001 / 8002); keeper path also pauses |
+| `escape_home_queue` (21) / `escape_home_apply` (22) / `escape_home_cancel` (23) | owner / anyone (after delay, 8003) / owner | delayed home-wallet change |
 
 ## Section 3 implementation notes (2026-12-05)
 - Instruction data = 1-byte tag + borsh params (tags in `programs/guard/src/ix/mod.rs`). No 8-byte hashed discriminators (saves CU).
@@ -91,7 +96,7 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | code | name |
 |---|---|
 | 6001 | OverSizeCap (gate-tested) |
-| 6002 | CallerNotAllowed |
+| 6002 | CallerNotAllowed (also: a keeper trying to open risk) |
 | 6003 | Paused |
 | 6004 | MarketNotAllowed |
 | 6005 | OverNotional |
@@ -107,10 +112,10 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 7001 | CopyMaxLossHit |
 | 7002 | CopyLinkInactive |
 | 7003 | CopyBuilderMissing (link carries a leader fee but the order has no Flight builder accounts) |
-| 8001 | EscapeNotAuthorized |
-| 8002 | WrongDestination |
-| 8003 | HomeChangeNotReady |
-| 8004 | EscapeDelayTooShort |
+| 8001 | EscapeNotAuthorized (signer is neither owner nor registered keeper) |
+| 8002 | WrongDestination (not a token account of `exit.home` with the vault's mint) |
+| 8003 | HomeChangeNotReady (delay not over, or nothing queued) |
+| 8004 | EscapeDelayTooShort (home change delay < 24h at enable) |
 
 ## Events (logged via `sol_log_data`, decoded by indexer)
 `OrderAllowed{trader, caller, market, side, base_lots, price, ts}`, `OrderRefused{trader, caller, market, code, ts}`, `LimitsChanged`, `LoosenQueued`, `Followed`, `Unfollowed`, `Paused`, `Revoked`, `EquitySnapshot`.
@@ -147,3 +152,10 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 ### Copy orders pay the leader (added after section 6)
 - The leader registers once with `register_operator` (builder + fee, immutable). At `follow` the follower names that registration (`leader_operator`, plus its PDA as a third extra account); the guard reads its fee and stores `leader_operator` and `fee_bps` in the `CopyLink` (`LEN` now 117). `Followed` carries both. All-zero `leader_operator` = no leader fee. The follower can name any registration; the app presents the leader's own.
 - A copy-engine order for a link with a leader fee must carry `[copy_link, <8 builder accounts>]`. The guard validates the builder accounts against the stored registration (operator PDA, builder authority, Flight PDAs, `fee_bps` equal to the agreed fee) and wraps the order in Flight exactly like an operator order. Without the builder accounts the order is refused with 7003 `CopyBuilderMissing` (+ `OrderRefused`), so the engine cannot skip paying the leader or redirect the fee. Other guard checks apply unchanged.
+
+
+### Section 8 implementation notes (escape hatch, docs/08)
+- `Exit` state: owner, trader_account, home, pending_home, pending_ready_ts, home_delay_secs, bump (`Exit::LEN` = 141). Instruction tags 18-23; event tags 11 `EscapeEnabled`, 12 `EscapeExit`, 13 `EscapeRefused`, 14 `HomeChange` (kind 0 queued, 1 applied, 2 cancelled). Caller role 3 = keeper (`ROLE_KEEPER`); `register_caller` accepts it.
+- `init_limits` accepts the signer's own exit PDA as the trader authority (otherwise an exit-authority trader could never get limits).
+- `run_guarded` refuses a keeper with 6002 right after authorization; reduce-only and cancel stay open to any registered caller as before.
+- The escape instructions need the Phoenix account tail with explicit counts (`global_trader_index_count`, `active_trader_buffer_count`) like the order path.

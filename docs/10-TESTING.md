@@ -99,3 +99,9 @@ Run it: `./scripts/fork-start.sh` (own terminal) then `./scripts/fork-e2e.sh set
   3. Surfpool sometimes answers `Internal error` the first time a large Phoenix account is read; the setup retries.
   4. Phoenix's public API and WebSocket only know mainnet, so on the fork the adapters read on-chain state (SDK decoders + Hawkeye) and use the API only for market metadata.
 - **Not done:** fee-paying copy (leader operator registration + Flight builder onboarding on the fork); devnet check of `phDEVv4w...`.
+
+## Section 8 results (escape hatch, 2026-12-05)
+- LiteSVM against Phoenix's real mainnet binary: `tests/escape.rs` 18 passed, `tests/immutable.rs` 2 passed (no key literal besides the program's own id and the SPL Token id; exit seeds sign only in the escape module). Whole guard suite: 22 admin + 18 escape + 1 golden + 2 harness + 2 immutable + 30 logic + 1 mainnet flags + 63 orders + 1 probe + 10 spec, all passing.
+- Services (`node --test`, no network): 75 passed (52 earlier + 22 escape + golden extension).
+- Fork demo: `./scripts/fork-e2e.sh escape` (fork up, `ESCAPE_OWNER=<name>` for a fresh owner on a used fork). Real Phoenix: trader registered with the exit PDA as authority, activated through the emulated onboarder, funded via `escape_deposit`; refusals 8001 (stranger), 8002 (keeper and owner to a foreign token account), 6002 (keeper trade); simulated Phoenix upgrade-authority change → monitor → keeper exit about 1.1 s later; 2,000 collateral units at the home wallet, vault empty, guard paused.
+- `services/escape/verify-immutable.ts <program-id> [rpc]`: `NOT FROZEN` on the fork deploy (placeholder authority), `FROZEN` once the authority is cleared; Phoenix's real authority is a single key today (`GPgAD…`), which is exactly what the monitor watches.

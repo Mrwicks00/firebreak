@@ -52,11 +52,12 @@
 - [x] Sample agent that explains each order/refusal (`services/sample-agent`).
 
 ## 8. Escape hatch
-- [ ] Choose Squads v4 or Swig (policy can pin withdraw destination).
-- [ ] Smart-account owner setup flow; home wallet registration (delayed change).
-- [ ] Danger monitor: authority changes, Squads threshold/time_lock, durable nonces, admin param toggles, halts, insurance outflow.
-- [ ] Keeper: pause → optional reduce-only close → withdraw to home wallet.
-- [ ] Local-fork demo: simulated venue admin change → exit next slot; tests incl. 8001.
+- [x] Design chosen (user-approved): Firebreak exit authority (PDA as Phoenix authority, forward to a pre-registered home wallet in the same tx). Squads v4 / Swig destination pinning was not verified and is not used.
+- [x] Owner setup flow (`escape_enable`, `escape_deposit`); home wallet registration with delayed change (`escape_home_queue/apply/cancel`).
+- [x] Danger monitor: upgrade authority / redeploy (real ProgramData), Squads threshold/time_lock/members (parser unverified on mainnet), durable nonces, admin param toggles, halts, insurance outflow (the last four need venue-specific feeds; interface in place).
+- [x] Keeper: optional reduce-only close, then `escape_withdraw` to home (guard paused in the same tx).
+- [x] Local-fork demo: simulated venue admin change → exit next slot on real Phoenix (`./scripts/fork-e2e.sh escape`); tests incl. 8001, 8002, keeper trade 6002.
+- [ ] Before any public deploy: replace the dev program id and freeze the upgrade authority (`verify-immutable.ts` must say FROZEN).
 
 ## 9. Optional modules
 - [ ] Cool-off mode after liquidation / loss budget (+ smart-account owner blocks direct trades).

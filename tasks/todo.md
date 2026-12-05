@@ -43,5 +43,5 @@ Tasks
 - [x] A. Rust: state, errors (+docs/03 +TS table), events, seeds, 7 instructions, init_limits relax, keeper role rules
 - [x] B. LiteSVM tests: opt-in, enable/deposit/withdraw to home (funds land at home), 8001 stranger/unregistered, 8002 wrong destination, keeper cannot open risk (6002), keeper exit pauses guard, home change needs delay (8003 early, ok after) and owner only, delay floor 8004, exit PDA cannot be made to sign anything else
 - [x] C. TS: encoders + golden, danger monitor (signals), keeper (close -> withdraw), tests with fakes
-- [ ] D. Fork demo: venue admin change simulated -> monitor fires -> keeper exits next slot, funds at home (real Phoenix on the fork)
-- [ ] E. Immutability: verify script (upgrade authority none) on the fork, docs/08 + docs/03 + docs/13, TASKS.md, commit
+- [x] D. Fork demo: venue admin change simulated -> monitor fires -> keeper exits next slot, funds at home (real Phoenix on the fork)
+- [x] E. Immutability: verify script (upgrade authority none) on the fork, docs/08 + docs/03 + docs/13, TASKS.md, commit

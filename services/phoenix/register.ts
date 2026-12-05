@@ -2,19 +2,23 @@
 import { buildRegisterTraderIx, createPhoenixClient, type Authority, type TraderAddress } from "@ellipsis-labs/rise";
 import { API_URL, FORK_RPC, airdrop, rpc, send, signer, address } from "./fork.ts";
 
-const owner = await signer(process.argv[2] ?? "alice");
+// `addr:<authority>` registers a trader whose authority is a PDA (the escape-hatch exit PDA); a throwaway payer funds it.
+const arg = process.argv[2] ?? "alice";
+const pda = arg.startsWith("addr:") ? arg.slice(5) : null;
+const owner = await signer(pda ? "payer" : arg);
+const authority = pda ?? owner.address;
 await airdrop(owner.address);
 const client = createPhoenixClient({ apiUrl: API_URL, rpcUrl: FORK_RPC, exchangeMetadata: { stream: false } });
-const traderAccount = (await client.pda.getTraderAddress({ authority: owner.address as Authority, traderPdaIndex: 0, subaccountIndex: 0 })) as TraderAddress;
+const traderAccount = (await client.pda.getTraderAddress({ authority: authority as Authority, traderPdaIndex: 0, subaccountIndex: 0 })) as TraderAddress;
 const [logAuthorityAddress, globalConfigurationAddress] = await Promise.all([client.pda.getLogAuthorityAddress(), client.pda.getGlobalConfigurationAddress()]);
-console.log("owner", owner.address, "\ntrader account", traderAccount);
+console.log("authority", authority, "\ntrader account", traderAccount);
 if ((await rpc.getAccountInfo(address(traderAccount), { encoding: "base64" }).send()).value) {
   console.log("already registered, skipping");
   process.exit(0);
 }
 const ix = buildRegisterTraderIx({
   programAddress: client.pda.getProgramAddress(), logAuthorityAddress, globalConfigurationAddress,
-  payer: owner.address, trader: owner.address as Authority, traderAccount, maxPositions: 128n, traderPdaIndex: 0, traderSubaccountIndex: 0,
+  payer: owner.address, trader: authority as Authority, traderAccount, maxPositions: 128n, traderPdaIndex: 0, traderSubaccountIndex: 0,
 });
 try {
   const sig = await send([ix as never], owner);
