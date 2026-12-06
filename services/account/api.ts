@@ -82,6 +82,17 @@ async function readBody(req: import("node:http").IncomingMessage, limit = 16_384
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
+export interface FollowingRow { leader: string; name: string | null; sizePct: number; maxLossUsd: number; feeBps: number; sinceTs: number }
+
+/** Leaders this account is copying right now, from the indexed copy links (newest first). */
+export function followingOf(store: Store, trader: string): FollowingRow[] {
+  const rows = store.db.prepare(
+    `SELECT c.leader, c.size_ratio_bps, c.max_loss, c.fee_bps, c.opened_ts, l.display_name AS name
+       FROM copy_links c LEFT JOIN leaders l ON l.trader_account = c.leader
+      WHERE c.follower = ? AND c.active = 1 ORDER BY c.opened_ts DESC`).all(trader) as unknown as { leader: string; size_ratio_bps: number; max_loss: string; fee_bps: number; opened_ts: number; name: string | null }[];
+  return rows.map((r) => ({ leader: r.leader, name: r.name, sizePct: r.size_ratio_bps / 100, maxLossUsd: Number(r.max_loss) / 1e6, feeBps: r.fee_bps, sinceTs: r.opened_ts }));
+}
+
 export async function accountView(ports: AccountPorts, store: Store, trader: string): Promise<AccountView | null> {
   const limits = await ports.limits(trader);
   if (!limits) return null;
@@ -145,6 +156,12 @@ export function createAccountServer(ports: AccountPorts, store: Store, o: { orig
         return send(200, await ports.tx.status(w[1]));
       }
       if (path === "/api/leaders") return send(200, await ports.leaders());
+      const f = /^\/api\/following\/([^/]+)$/.exec(path);
+      if (f) {
+        if (!BASE58.test(f[1])) return send(400, { error: "not a trader account address" });
+        await sync();
+        return send(200, followingOf(store, f[1]));
+      }
       if (path === "/api/accounts") return send(200, await ports.traders());
       const m = /^\/api\/account\/([^/]+)$/.exec(path);
       if (m) {

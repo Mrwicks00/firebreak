@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { Button, Card, Reveal, Sparkline, Tag, ease } from "@/components/ui";
 import FollowDrawer from "@/components/FollowDrawer";
-import { API, short, usePoll, type LeaderCard } from "@/lib/api";
+import { API, short, usePoll, type FollowingRow, type LeaderCard, type WalletStatus } from "@/lib/api";
+import { useWallet } from "@/lib/wallet";
 
 const FILTERS = ["All", "Crypto", "Stocks"] as const;
 const SORTS = { ret30: "30-day return", dd: "Lowest drawdown", followers: "Followers" } as const;
@@ -14,6 +15,10 @@ export default function Discover() {
   const [sort, setSort] = useState<keyof typeof SORTS>("ret30");
   const [target, setTarget] = useState<LeaderCard | null>(null);
   const { data, error, loading } = usePoll<LeaderCard[]>("/api/leaders", 6000);
+  const wallet = useWallet();
+  const me = usePoll<WalletStatus>(wallet.address ? `/api/wallet/${wallet.address}` : null, 6000);
+  const mine = usePoll<FollowingRow[]>(me.data?.guard ? `/api/following/${me.data.trader}` : null, 5000);
+  const followed = new Set((mine.data ?? []).map((f) => f.leader));
 
   // Missing numbers sort last in either direction: "no data" is never ranked above real data.
   const list = useMemo(() => {
@@ -79,7 +84,9 @@ export default function Discover() {
                 {!l.ranked && l.note && <p className="mt-4 text-[11.5px] leading-snug text-white/40">Not ranked yet: {l.note}.</p>}
                 <div className="mt-6 flex items-center justify-between border-t border-[var(--color-line)] pt-5">
                   <div className="text-[12px] text-white/50"><span className="text-[15px] font-medium text-white">{l.followers.toLocaleString()}</span> {l.followers === 1 ? "follower" : "followers"} · {l.feeBps === null ? "no fee" : `${l.feeBps / 100}% fee`}</div>
-                  <Button onClick={() => setTarget(l)} className="!px-5 !py-2.5">Follow</Button>
+                  {followed.has(l.trader)
+                    ? <span className="inline-flex items-center gap-2 rounded-full border border-[var(--color-mint)]/40 bg-[var(--color-mint)]/10 px-5 py-2.5 text-[14px] font-medium text-[var(--color-mint)]"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 7.5l3 3 6-7" /></svg>Following</span>
+                    : <Button onClick={() => setTarget(l)} className="!px-5 !py-2.5">Follow</Button>}
                 </div>
               </Card>
             </motion.div>

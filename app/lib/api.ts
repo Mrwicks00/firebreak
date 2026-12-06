@@ -96,3 +96,5 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
   return j as T;
 }
 export interface WalletStatus { wallet: string; trader: string; registered: boolean; collateralUsd: number | null; guard: boolean; engineAllowed: boolean; solLamports: number }
+
+export interface FollowingRow { leader: string; name: string | null; sizePct: number; maxLossUsd: number; feeBps: number; sinceTs: number }

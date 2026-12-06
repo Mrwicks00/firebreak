@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button, Card, Count, Portal, Reveal, Tag, ease } from "@/components/ui";
 import Link from "next/link";
-import { API, clock, postJson, hms, short, useChainCountdown, usePoll, type AccountRef, type AccountView, type WalletStatus } from "@/lib/api";
+import { API, clock, postJson, hms, short, useChainCountdown, usePoll, type AccountRef, type AccountView, type FollowingRow, type WalletStatus } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
 
 function Confirm({ open, title, body, action, onClose, onConfirm, busy, error }: { open: boolean; title: string; body: string; action: string; onClose: () => void; onConfirm: () => void; busy?: boolean; error?: string | null }) {
@@ -33,6 +33,7 @@ export default function Account() {
   // A connected wallet sees its own guard first; with none connected (or none set up) this lists what exists on the network.
   const trader = pick ?? (mine.data?.guard ? mine.data.trader : null) ?? accounts.data?.[0]?.trader ?? null;
   const isMine = !!mine.data?.guard && trader === mine.data.trader;
+  const following = usePoll<FollowingRow[]>(trader ? `/api/following/${trader}` : null, 6000);
   const { data: v, error, loading } = usePoll<AccountView>(trader ? `/api/account/${trader}` : null, 4000);
   const pendingLeft = useChainCountdown(v?.pending && !v.pending.ready ? v.pending.readyTs : null, v?.now ?? null);
   const coolLeft = useChainCountdown(v?.cooloffUntilTs ?? null, v?.now ?? null);
@@ -109,6 +110,20 @@ export default function Account() {
         <Reveal delay={0.08}><Card className="h-full p-7"><div className="text-[13px] text-white/60">Allowed</div><div className="mt-4 text-[44px] font-semibold tabular-nums text-mint-grad"><Count to={v.counters.allowed} /></div><div className="mt-1 text-[12px] text-white/50">orders passed all checks, all time</div></Card></Reveal>
         <Reveal delay={0.16}><Card className="h-full p-7"><div className="text-[13px] text-white/60">Refused</div><div className="mt-4 text-[44px] font-semibold tabular-nums"><Count to={v.counters.refused} /></div><div className="mt-1 text-[12px] text-white/50">stopped before reaching the market, all time</div></Card></Reveal>
       </div>
+
+      <Reveal><Card className="mt-5 p-7">
+        <div className="flex items-center justify-between"><h2 className="text-[20px] font-medium">Following</h2><span className="text-[11px] text-white/45">{following.data?.length ?? 0} active</span></div>
+        {following.data && following.data.length > 0 ? (
+          <ul className="mt-4 divide-y divide-[var(--color-line)]">
+            {following.data.map((f) => (
+              <li key={f.leader} className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-[14px]">
+                <div><span className="font-medium">{f.name ?? "Unclaimed profile"}</span> <span className="text-[12px] text-white/45">{short(f.leader)}</span></div>
+                <div className="text-[12.5px] text-white/60">{f.sizePct}% size · max loss ${f.maxLossUsd.toLocaleString()} · {f.feeBps ? `${f.feeBps / 100}% fee` : "no fee"}</div>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mt-3 text-[13.5px] text-white/55">Not copying anyone. <Link href="/discover" className="font-medium text-[var(--color-mint)] underline underline-offset-4">Find a leader</Link></p>}
+      </Card></Reveal>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         {/* feed */}

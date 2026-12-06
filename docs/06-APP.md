@@ -42,6 +42,7 @@ No mock data on this page. A read-only service (`services/phoenix/account-server
 - Return: from realized P&L on fills; **blank on the fork** because the fork's fill source infers fills from position changes and has no P&L. On mainnet the Phoenix fill stream carries it.
 - Risk dots appear only once the leader has trades. Ranking needs 20 trades and 14 days, so fork leaders read "Not ranked yet: ..." with the reason; this is the real rule, not hidden.
 - Missing numbers sort last in either direction.
+- A leader you already copy shows "Following" instead of the Follow button, and My account has a "Following" card (leader, size, max loss, fee) from `GET /api/following/:trader`, read from indexed copy links.
 - The follow drawer lists the leader's actual markets (with logos) and their real fee. Its last step still cannot sign (no wallet adapter yet).
 - Fork-only: `services/phoenix/seed-leader.ts` makes funded throwaway leaders that claim a profile and trade on real Phoenix. It claims before trading because the fork's fill source only records changes made after it starts tracking an account.
 

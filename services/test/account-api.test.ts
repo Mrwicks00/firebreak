@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { fromHex } from "../lib/base58.ts";
 import { decodeLimits } from "../lib/limits.ts";
 import { Store } from "../lib/db.ts";
-import { createAccountServer, type AccountPorts } from "../account/api.ts";
+import { createAccountServer, followingOf, type AccountPorts } from "../account/api.ts";
 
 const g = JSON.parse(readFileSync(new URL("./fixtures/golden.json", import.meta.url), "utf8"));
 const limits = decodeLimits(fromHex(g.cooloff[0].limits));
@@ -149,4 +149,13 @@ test("a refused transaction comes back as a readable 422, not a crash", async ()
     assert.equal(r.status, 422);
     assert.match((await r.json()).error, /6008/);
   });
+});
+
+test("followingOf lists only active links of that follower, with the claimed name and real units", () => {
+  const store = new Store(":memory:");
+  const ins = (f: string, l: string, active: number) => store.db.prepare("INSERT INTO copy_links (follower, leader, size_ratio_bps, max_loss, start_equity, leader_operator, fee_bps, active, opened_ts) VALUES (?,?,?,?,?,?,?,?,?)").run(f, l, 5000, "50000000", "1000000000", "k", 10, active, 100);
+  ins("me", "leaderA", 1); ins("me", "leaderB", 0); ins("other", "leaderC", 1);
+  store.db.prepare("INSERT INTO leaders (trader_account, owner_wallet, display_name, builder_code, fee_bps, claimed_ts) VALUES ('leaderA','w','Alice',NULL,10,1)").run();
+  assert.deepEqual(followingOf(store, "me"), [{ leader: "leaderA", name: "Alice", sizePct: 50, maxLossUsd: 50, feeBps: 10, sinceTs: 100 }]);
+  assert.deepEqual(followingOf(store, "nobody"), []);
 });

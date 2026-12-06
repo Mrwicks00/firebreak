@@ -110,7 +110,15 @@ try {
   await waitFor(`location.pathname === "/account" && document.body.innerText.includes("Your guard")`, "account page");
   await waitFor(`document.body.innerText.includes("Showing your connected wallet")`, "own-account banner");
   await waitFor(`document.body.innerText.includes("Started copying")`, "the follow event in the feed", 20_000);
+  await waitFor(`document.body.innerText.includes("Following") && document.body.innerText.includes(${JSON.stringify(MATCH)})`, "the followed leader listed under Following", 20_000);
   await shot("wallet-3-account.png");
+  console.log("   my account lists", MATCH, "under Following");
+  await ev(`document.querySelector('a[href="/discover"]').click()`);
+  await waitFor(`[...document.querySelectorAll("span")].some((x) => x.textContent === "Following")`, "Following badge on the leader's card on Discover", 20_000);
+  await shot("wallet-3b-discover-following.png");
+  console.log("   discover marks the leader as Following");
+  await ev(`document.querySelector('a[href="/account"]').click()`);
+  await waitFor(`location.pathname === "/account" && document.body.innerText.includes("Your guard")`, "back on account");
   const status = async () => (await (await fetch(`http://127.0.0.1:8787/api/wallet/${address}`)).json()) as { engineAllowed: boolean };
   const dlg = `document.querySelector('[role=alertdialog]')`;
 
