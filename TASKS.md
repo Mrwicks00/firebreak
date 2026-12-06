@@ -74,6 +74,14 @@
 - [x] Wallet: Wallet Standard connect, wallet-signed follow / stop all / queued resume / revoke through unsigned-tx builders + relay; proven on the fork with a fresh-key script and the real UI + a mock wallet (not Phantom/Solflare themselves).
 - [ ] Not built: dedicated leader profile page, operator console, agent page; testing with the real Phantom/Solflare extensions; the escape-hatch "On" card not yet checked against a real account.
 
+## 10.5 Isolated subaccounts (docs/14)
+- [x] Gates G1-G6 run on LiteSVM and the fork; results in docs/10 and docs/12 (G3 partial: liquidation/bad debt unproven).
+- [x] `follow_isolated` (28), `queue_top_up` (29), `apply_top_up` (30), `unfollow_isolated` (31); CopyLink extension (old links unchanged); events 17-19.
+- [x] Order path: 6019 NotIsolatedChild, 6020 ChildMismatch, 7004 TopUpNotReady, each with refusal event and a passing twin (`tests/isolated.rs`, 12 tests); static test: the guard has no path to Phoenix `TransferCollateral`.
+- [x] Stop/sweep at chain level: unfollow closes the link; the wallet closes the box (reduce-only) and sweeps it with Phoenix's wallet-only sweep (tested).
+- [ ] Escape hatch with boxes: BLOCKED on a decision (an escape-enabled account's authority is the exit PDA, so only the guard could sign register/sync/transfer for boxes, which the no-transfer rule forbids).
+- [ ] App: tx builders for the box steps, "Put $X in this copy's box" slider, per-box cards (top-up countdown, stop), wording per G3 caveat. Demo adjusted (no live liquidation is possible here).
+
 ## 11. Proof and ship
 - [ ] `scripts/verify/run.sh` (local mainnet clone, no keys/money).
 - [ ] Full demo on the local mainnet fork (record video there).
