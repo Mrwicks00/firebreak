@@ -375,6 +375,10 @@ export function escapeWithdrawInstruction(
 }
 
 /** `trigger_cooloff` (anyone): same accounts as `snapshot_equity`; only warranted triggers succeed (else 6015). */
+/** `trigger_cooloff` instruction. `caller` is only the fee-paying signer: no registration or permission is needed. */
+export function triggerCooloffInstruction(programId: string, traderAccount: string, caller: string, mk: MarketAccounts): TxInstruction {
+  return { programId, accounts: orderAccounts(programId, traderAccount, caller, mk), data: triggerCooloffData(mk.globalTraderIndex.length, mk.activeTraderBuffer.length) };
+}
 export const triggerCooloffData = (gti: number, atb: number): Uint8Array => new Writer().u8(IX.TRIGGER_COOLOFF).u8(gti).u8(atb).finish();
 
 // ---- Pyth cross-check (docs/09 D) ----

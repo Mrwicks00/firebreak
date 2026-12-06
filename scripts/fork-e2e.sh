@@ -4,6 +4,7 @@
 #   2. ./scripts/fork-e2e.sh guard   guard vs live Phoenix state: allowed order, 6001, 6009 on real NVDA flags
 #   3. ./scripts/fork-e2e.sh copy    leader trades on Phoenix; indexer + copy engine mirror it through the guard
 #   4. ./scripts/fork-e2e.sh escape  escape hatch: exit-authority trader, refusals, simulated venue admin change -> keeper exit
+#   5. COOLOFF_OWNER=<name> ./scripts/fork-e2e.sh cooloff   cool-off watcher: real fill breaches a 1-lot loss budget; the watcher starts the cool-off
 set -euo pipefail
 cd "$(dirname "$0")/../services/phoenix"
 set -a; [ -f ../../.env ] && . ../../.env; set +a
@@ -13,5 +14,6 @@ case "${1:-}" in
   guard) node e2e-guard.ts ;;
   copy)  node e2e-copy.ts ;;
   escape) node setup.ts && node e2e-escape.ts ;;
-  *) echo "usage: $0 setup|guard|copy|escape"; exit 2 ;;
+  cooloff) node setup.ts && node e2e-cooloff.ts ;;
+  *) echo "usage: $0 setup|guard|copy|escape|cooloff"; exit 2 ;;
 esac

@@ -106,12 +106,55 @@ fn render() -> String {
         ("operator", pda(&[guard::seeds::OPERATOR, operator.as_ref()])),
         ("exit", pda(&[guard::seeds::EXIT, caller.as_ref()])),
     ];
+    // Cool-off trigger parity cases: real `Limits` bytes + the Rust decision, replayed by services/cooloff.
+    let cooloff_cases: Vec<String> = {
+        use guard::checks::cooloff_trigger;
+        let base = |edit: &dyn Fn(&mut guard::state::Limits)| {
+            let mut r = guard::rules::Rules {
+                allowed_markets: [0; guard::state::MAX_MARKETS], max_base_lots_per_order: [0; guard::state::MAX_MARKETS],
+                max_notional_usd: 1_000_000, max_position_notional_usd: 5_000_000, price_band_bps: 500, max_leverage_x100: 1_000,
+                daily_loss_budget_quote: 1_000, loss_window_secs: 86_400, weekend_mode: 0, weekend_max_leverage_x100: 200,
+                cooloff_after_liq_secs: 3_600, loosen_delay_secs: 86_400, event_max_leverage_x100: 0, event_window_cap_secs: 0,
+            };
+            r.allowed_markets[0] = 1;
+            r.max_base_lots_per_order[0] = 10;
+            let mut l = guard::state::Limits::new(k(1), k(2), &r);
+            l.window_start_ts = 1_000;
+            l.window_start_equity = 100_000;
+            edit(&mut l);
+            l
+        };
+        // (name, limits edit, equity, liquidatable, now)
+        let cases: Vec<(&str, guard::state::Limits, i64, bool, i64)> = vec![
+            ("module off", base(&|l| l.cooloff_after_liq_secs = 0), 0, true, 2_000),
+            ("healthy inside window", base(&|_| {}), 100_000, false, 2_000),
+            ("exactly at the budget is not a breach", base(&|_| {}), 99_000, false, 2_000),
+            ("one below the budget", base(&|_| {}), 98_999, false, 2_000),
+            ("breach but window expired", base(&|_| {}), 50_000, false, 1_000 + 86_400),
+            ("breach with window unset", base(&|l| l.window_start_ts = 0), 50_000, false, 2_000),
+            ("liquidatable", base(&|_| {}), 100_000, true, 2_000),
+            ("liquidatable even with expired window", base(&|_| {}), 100_000, true, 1_000 + 90_000),
+            ("running cool-off is never shortened", base(&|l| l.cooloff_until_ts = 99_999), 98_000, false, 2_000),
+            ("running shorter cool-off is extended", base(&|l| l.cooloff_until_ts = 2_100), 98_000, false, 2_000),
+        ];
+        cases
+            .into_iter()
+            .map(|(name, l, eq, liq, now)| {
+                let out = match cooloff_trigger(&l, eq, liq, now) {
+                    Some((until, reason)) => format!("[{until}, {reason}]"),
+                    None => "null".to_string(),
+                };
+                format!("    {{ \"name\": \"{name}\", \"limits\": \"{}\", \"equity\": {eq}, \"liquidatable\": {liq}, \"now\": {now}, \"expect\": {out} }}", hex(&to_vec(&l).unwrap()))
+            })
+            .collect()
+    };
     let j = |items: Vec<(&str, String)>| items.iter().map(|(n, v)| format!("    \"{n}\": \"{v}\"")).collect::<Vec<_>>().join(",\n");
     format!(
-        "{{\n  \"program_id\": \"{id}\",\n  \"keys\": {{ \"trader\": \"{trader}\", \"caller\": \"{caller}\", \"leader\": \"{leader}\", \"operator\": \"{operator}\" }},\n  \"events\": {{\n{}\n  }},\n  \"ix\": {{\n{}\n  }},\n  \"pdas\": {{\n{}\n  }}\n}}\n",
+        "{{\n  \"program_id\": \"{id}\",\n  \"keys\": {{ \"trader\": \"{trader}\", \"caller\": \"{caller}\", \"leader\": \"{leader}\", \"operator\": \"{operator}\" }},\n  \"events\": {{\n{}\n  }},\n  \"ix\": {{\n{}\n  }},\n  \"pdas\": {{\n{}\n  }},\n  \"cooloff\": [\n{}\n  ]\n}}\n",
         j(ev.iter().map(|(n, b)| (*n, hex(b))).collect()),
         j(ixs.iter().map(|(n, b)| (*n, hex(b))).collect()),
         j(pdas.iter().map(|(n, p)| (*n, p.clone())).collect()),
+        cooloff_cases.join(",\n"),
     )
 }
 

@@ -12,6 +12,11 @@ import type { PositionReader } from "../copy-engine/reconciler.ts";
 import type { Fill } from "../lib/db.ts";
 import type { FillSource } from "../indexer/indexer.ts";
 import type { BuilderAccounts, MarketAccounts, TxInstruction } from "../lib/ix.ts";
+import { triggerCooloffInstruction } from "../lib/ix.ts";
+import { LIMITS_LEN, decodeLimits, type Limits } from "../lib/limits.ts";
+import { TriggerError, type MarginView, type WatcherPorts } from "../cooloff/watcher.ts";
+import { GUARD_PROGRAM_ID } from "./fork.ts";
+import { pdas } from "./guardfork.ts";
 import { API_URL, FORK_RPC, rpc, send } from "./fork.ts";
 import { allMarkets, computeBudget, exchangeKeys, guardCode, marketAccounts, midUsd, toKit, usdToTicks, type MarketInfo } from "./guardfork.ts";
 
@@ -75,6 +80,10 @@ export class HawkeyeEquity implements EquityReader {
     this.feePayer = feePayer;
   }
   async equity(traderAccount: string): Promise<bigint> {
+    return (await this.margin(traderAccount)).equity;
+  }
+  /** Hawkeye margin view: equity and whether Phoenix says the account is liquidatable right now. */
+  async margin(traderAccount: string): Promise<{ equity: bigint; liquidatable: boolean }> {
     const keys = await exchangeKeys();
     const ix = buildHawkeyeViewMarginIx({
       phoenixProgramAddress: address("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"),
@@ -95,8 +104,8 @@ export class HawkeyeEquity implements EquityReader {
     const sim = await rpc.simulateTransaction(wire, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" } as never).send();
     const rd = sim.value.returnData;
     if (!rd) throw new Error(`no return data from margin view: ${JSON.stringify(sim.value.err, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}`);
-    const out = decodeHawkeyeReturnData(Buffer.from(rd.data[0], "base64")) as { kind: string; effectiveCollateralQuoteLots: bigint };
-    return out.effectiveCollateralQuoteLots;
+    const out = decodeHawkeyeReturnData(Buffer.from(rd.data[0], "base64")) as { kind: string; effectiveCollateralQuoteLots: bigint; isLiquidatable: boolean };
+    return { equity: out.effectiveCollateralQuoteLots, liquidatable: out.isLiquidatable };
   }
 }
 
@@ -172,6 +181,44 @@ export class ForkSender implements Sender {
       if (code !== null && code >= 6000 && code < 9000) throw SendFailure.fromTxError({ InstructionError: [1, { Custom: code }] });
       throw new SendFailure("network", String(e?.message ?? e).slice(0, 300));
     }
+  }
+}
+
+/** Cool-off watcher ports on the fork: guard accounts found by account size, real Hawkeye margin, a real signed trigger. */
+export class ForkCoolOffPorts implements WatcherPorts {
+  private equity: HawkeyeEquity;
+  private payer: KeyPairSigner;
+  private mk: MarketAccounts;
+  constructor(payer: KeyPairSigner, mk: MarketAccounts) {
+    this.payer = payer;
+    this.mk = mk;
+    this.equity = new HawkeyeEquity(payer.address);
+  }
+  async watched(): Promise<string[]> {
+    const r = await rpc.getProgramAccounts(address(GUARD_PROGRAM_ID), { encoding: "base64", filters: [{ dataSize: BigInt(LIMITS_LEN) }] } as never).send();
+    return (r as unknown as { account: { data: [string, string] } }[]).map((a) => decodeLimits(Buffer.from(a.account.data[0], "base64")).traderAccount);
+  }
+  async limits(trader: string): Promise<Limits | null> {
+    const r = await rpc.getAccountInfo(address(pdas.limits(trader)), { encoding: "base64" }).send();
+    return r.value ? decodeLimits(Buffer.from(r.value.data[0], "base64")) : null;
+  }
+  margin(trader: string): Promise<MarginView> {
+    return this.equity.margin(trader);
+  }
+  async trigger(trader: string): Promise<{ signature: string }> {
+    const ix = triggerCooloffInstruction(GUARD_PROGRAM_ID, trader, this.payer.address, this.mk);
+    try {
+      return { signature: await send([computeBudget(1_400_000), toKit(ix)], this.payer) };
+    } catch (e: any) {
+      const code = guardCode(e);
+      throw new TriggerError(String(e?.message ?? e).slice(0, 300), code ?? undefined);
+    }
+  }
+  /** Clock sysvar `unix_timestamp` (i64 at byte 32): the same time the program uses. */
+  async now(): Promise<bigint> {
+    const r = await rpc.getAccountInfo(address("SysvarC1ock11111111111111111111111111111111"), { encoding: "base64" }).send();
+    if (!r.value) throw new Error("clock sysvar unavailable");
+    return Buffer.from(r.value.data[0], "base64").readBigInt64LE(32);
   }
 }
 

@@ -63,6 +63,7 @@
 - [x] Cool-off mode: `trigger_cooloff` (verified triggers only) + check 8 (6010); owner bypass closed for exit-authority accounts (tested with a control).
 - [x] Pyth cross-check for closed-session stock entries: `set_pyth`/`apply_pyth`, `Limits.pyth_on`, 6016/6017, verified on the real mainnet NVDA account (posting a fresh Hermes update is client work, not built).
 - [x] World event-risk mode: guard side built and tested (`set_event_risk`, ROLE_EVENT, owner-bounded window, 6018); off-chain signaler logic built; a World market reader is NOT built (no public IDL, layout unverified).
+- [x] Cool-off watcher service (fix 2): fires `trigger_cooloff` automatically; proven on real Phoenix on the fork (`fork-e2e.sh cooloff`), 10 Rust-parity cases + 9 unit tests.
 - [x] Venue adapter trait: read-side `Venue` trait, Phoenix is the only implementation, boundary enforced by test. Velocity adapter NOT built (layouts unverified).
 
 ## 10. App
