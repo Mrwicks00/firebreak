@@ -24,9 +24,12 @@ pub enum GuardError {
     PythDrift = 6016,
     PythUnavailable = 6017,
     EventRiskOff = 6018,
+    NotIsolatedChild = 6019,
+    ChildMismatch = 6020,
     CopyMaxLossHit = 7001,
     CopyLinkInactive = 7002,
     CopyBuilderMissing = 7003,
+    TopUpNotReady = 7004,
     EscapeNotAuthorized = 8001,
     WrongDestination = 8002,
     HomeChangeNotReady = 8003,
@@ -34,7 +37,7 @@ pub enum GuardError {
 }
 
 impl GuardError {
-    pub const ALL: [GuardError; 25] = [
+    pub const ALL: [GuardError; 28] = [
         Self::OverSizeCap,
         Self::CallerNotAllowed,
         Self::Paused,
@@ -53,9 +56,12 @@ impl GuardError {
         Self::PythDrift,
         Self::PythUnavailable,
         Self::EventRiskOff,
+        Self::NotIsolatedChild,
+        Self::ChildMismatch,
         Self::CopyMaxLossHit,
         Self::CopyLinkInactive,
         Self::CopyBuilderMissing,
+        Self::TopUpNotReady,
         Self::EscapeNotAuthorized,
         Self::WrongDestination,
         Self::HomeChangeNotReady,
@@ -86,9 +92,12 @@ impl GuardError {
             Self::PythDrift => "PythDrift",
             Self::PythUnavailable => "PythUnavailable",
             Self::EventRiskOff => "EventRiskOff",
+            Self::NotIsolatedChild => "NotIsolatedChild",
+            Self::ChildMismatch => "ChildMismatch",
             Self::CopyMaxLossHit => "CopyMaxLossHit",
             Self::CopyLinkInactive => "CopyLinkInactive",
             Self::CopyBuilderMissing => "CopyBuilderMissing",
+            Self::TopUpNotReady => "TopUpNotReady",
             Self::EscapeNotAuthorized => "EscapeNotAuthorized",
             Self::WrongDestination => "WrongDestination",
             Self::HomeChangeNotReady => "HomeChangeNotReady",

@@ -1,5 +1,8 @@
 //! One instruction per file. Wire format: 1-byte tag, then borsh params.
 
+pub mod apply_top_up;
+pub mod follow_isolated;
+pub mod queue_top_up;
 pub mod apply_pending;
 pub mod apply_pyth;
 pub mod cancel_pending;
@@ -27,6 +30,7 @@ pub mod snapshot_equity;
 pub mod tighten_limits;
 pub mod trigger_cooloff;
 pub mod unfollow;
+pub mod unfollow_isolated;
 pub mod unpause;
 
 pub const INIT_LIMITS: u8 = 0;
@@ -57,6 +61,11 @@ pub const TRIGGER_COOLOFF: u8 = 24;
 pub const SET_PYTH: u8 = 25;
 pub const APPLY_PYTH: u8 = 26;
 pub const SET_EVENT_RISK: u8 = 27;
+// Isolated subaccounts (docs/14); tags 28+ were free (docs/03 stops at 27).
+pub const FOLLOW_ISOLATED: u8 = 28;
+pub const QUEUE_TOP_UP: u8 = 29;
+pub const APPLY_TOP_UP: u8 = 30;
+pub const UNFOLLOW_ISOLATED: u8 = 31;
 
 use borsh::BorshDeserialize;
 use pinocchio::msg;

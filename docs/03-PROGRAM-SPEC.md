@@ -41,6 +41,8 @@ struct Limits {
 struct PendingChange { kind: u8, value: [u8; 64], ready_ts: i64 }
 struct Caller { key: Pubkey, role: u8 /*agent|operator|copy_engine*/, max_notional_usd: u64, expires_ts: i64 }
 struct CopyLink { follower_trader: Pubkey, leader_trader: Pubkey, size_ratio_bps: u16, max_loss_quote: u64, start_equity: i64, active: u8 }
+// An isolated link (follow_isolated) is LEN + CopyLinkExt bytes; follow links stay LEN and are read exactly as before.
+struct CopyLinkExt { child_trader: Pubkey, child_subaccount_index: u8, isolated: u8, funded_quote: u64, pending_top_up: u64, top_up_ready_ts: i64 }
 struct Operator { authority: Pubkey, builder_code: Pubkey, fee_bps: u16, name: [u8; 32] }
 ```
 
@@ -65,6 +67,10 @@ struct Operator { authority: Pubkey, builder_code: Pubkey, fee_bps: u16, name: [
 | `escape_deposit` (19) | owner | vault token account -> Phoenix deposit, signed by the exit PDA |
 | `escape_withdraw` (20) | owner or keeper (role 3) | Phoenix withdraw to the vault, forwarded to `home`'s token account in the same tx (8001 / 8002); keeper path also pauses |
 | `trigger_cooloff` (24) | anyone | start the cool-off when Hawkeye shows the account liquidatable or equity below the open loss window's budget (6015 otherwise); never shortens a running one |
+| `follow_isolated` (28) | owner | copy in its own Phoenix box (docs/14): checks the child, records the link keyed by the PARENT |
+| `queue_top_up` (29) | owner | record money the wallet added to a box; a loosening, waits the owner's delay (orders get 7004 meanwhile) |
+| `apply_top_up` (30) | anyone | after the delay, raise the link's funded amount, max loss and start equity (6011 before) |
+| `unfollow_isolated` (31) | owner | close an isolated link, rent to the owner (the wallet closes and sweeps the box itself) |
 | `set_event_risk` (27) | owner or role-4 signaler | open/extend an event-risk window (clamped to the owner's cap, never shortened) |
 | `set_pyth` (25) / `apply_pyth` (26) | owner / anyone | configure the Pyth cross-check (stricter = at once, looser or off = after the loosen delay, 6011 early) |
 | `escape_home_queue` (21) / `escape_home_apply` (22) / `escape_home_cancel` (23) | owner / anyone (after delay, 8003) / owner | delayed home-wallet change |
@@ -116,16 +122,19 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 6016 | PythDrift (Phoenix mark differs from the Pyth price by more than `max_drift_bps` while the session is closed) |
 | 6017 | PythUnavailable (cross-check on but no usable Pyth price: missing accounts, wrong feed or owner, stale, low confidence) |
 | 6018 | EventRiskOff (event-risk signal sent while the owner has the module off) |
+| 6019 | NotIsolatedChild (a copy-engine order carries an isolated link but targets the parent / a non-child account) |
+| 6020 | ChildMismatch (the isolated link belongs to a different child of this wallet than the account the order targets) |
 | 7001 | CopyMaxLossHit |
 | 7002 | CopyLinkInactive |
 | 7003 | CopyBuilderMissing (link carries a leader fee but the order has no Flight builder accounts) |
+| 7004 | TopUpNotReady (a box topped up by its owner is still inside the loosen delay; the copy engine may not trade it yet) |
 | 8001 | EscapeNotAuthorized (signer is neither owner nor registered keeper) |
 | 8002 | WrongDestination (not a token account of `exit.home` with the vault's mint) |
 | 8003 | HomeChangeNotReady (delay not over, or nothing queued) |
 | 8004 | EscapeDelayTooShort (home change delay < 24h at enable) |
 
 ## Events (logged via `sol_log_data`, decoded by indexer)
-`OrderAllowed{trader, caller, market, side, base_lots, price, ts}`, `OrderRefused{trader, caller, market, code, ts}`, `LimitsChanged`, `LoosenQueued`, `Followed`, `Unfollowed`, `Paused`, `Revoked`, `EquitySnapshot`.
+`OrderAllowed{trader, caller, market, side, base_lots, price, ts}`, `OrderRefused{trader, caller, market, code, ts}`, `LimitsChanged`, `LoosenQueued`, `Followed`, `Unfollowed`, `Paused`, `Revoked`, `EquitySnapshot`, `IsolatedOpened` (tag 17), `TopUpQueued` (18), `TopUpApplied` (19).
 
 ## Builder fee passthrough
 Operator/copy orders go through Flight builder accounts (see `close-position-and-withdraw` example's `_with_builders` variant). The guard passes the operator's/leader's builder code untouched and never takes a fee itself.
@@ -184,3 +193,8 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 - While `now < event_until_ts` the leverage cap is `min(max_leverage, weekend cap if closed, event cap)`. The check is in `effective_max_leverage_x100`, so it also bounds copy followers. Reduce-only and cancels are unaffected.
 - ROLE_EVENT and ROLE_KEEPER can never add risk: the order path refuses both with 6002 (a test caught the event role missing from this check before it shipped).
 - Pending-change kinds 13 (event leverage cap) and 14 (event window cap) exist for loosening through the delay.
+
+### Isolated subaccounts (docs/14; gates in docs/10)
+- `follow_isolated` takes the CHILD as `trader_account` (its Limits and guard PDA) plus `[copy_link, system_program, parent, operator?]`. The link is `["copy", parent, leader]` so a wallet has one follow per leader; the copy engine trades the child. The wallet does the Phoenix steps (register child with `max_positions = 1`, sync, `transfer_collateral`, delegate the child to its own guard PDA, `init_limits` for it) before this instruction; the guard moves no money. It checks: the child is Phoenix-owned, `authority` is the owner, index >= 1, its position authority is its own guard PDA (6012), `max_positions == 1`, the parent is that wallet's index-0 account, a 72h loosen delay (6014), and `max_loss <= the box's equity`.
+- Copy-engine order paths: an isolated link presented for the parent -> 6019 NotIsolatedChild; for another child of the same wallet -> 6020 ChildMismatch; a box with an unapplied top-up inside the delay -> 7004 TopUpNotReady. Each has an `OrderRefused` event. A cross-margin link keeps working unchanged.
+- The program contains no Phoenix `TransferCollateral`, sweep, register or sync call (static test `the_guard_has_no_path_to_transfer_collateral`): Phoenix would accept a transfer signed by the parent's position authority, which is the guard PDA.

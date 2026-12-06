@@ -8,6 +8,7 @@ pub mod checks;
 pub mod errors;
 pub mod escape;
 pub mod events;
+pub mod isolated;
 pub mod ix;
 pub mod util;
 pub mod order;
@@ -64,6 +65,10 @@ pub fn process_instruction(
         ix::SET_PYTH => ix::set_pyth::process(accounts, data),
         ix::APPLY_PYTH => ix::apply_pyth::process(accounts, data),
         ix::TRIGGER_COOLOFF => ix::trigger_cooloff::process(accounts, data),
+        ix::FOLLOW_ISOLATED => ix::follow_isolated::process(accounts, data),
+        ix::QUEUE_TOP_UP => ix::queue_top_up::process(accounts, data),
+        ix::APPLY_TOP_UP => ix::apply_top_up::process(accounts, data),
+        ix::UNFOLLOW_ISOLATED => ix::unfollow_isolated::process(accounts, data),
         ix::ESCAPE_ENABLE => ix::escape_enable::process(accounts, data),
         ix::ESCAPE_DEPOSIT => ix::escape_deposit::process(accounts, data),
         ix::ESCAPE_WITHDRAW => ix::escape_withdraw::process(accounts, data),

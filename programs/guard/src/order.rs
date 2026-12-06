@@ -16,7 +16,7 @@ use crate::errors::GuardError;
 use crate::events::{self, OrderAllowed, OrderRefused, TAG_ORDER_ALLOWED, TAG_ORDER_REFUSED};
 use crate::phoenix::Ctx;
 use crate::seeds::COPY;
-use crate::state::{self, CopyLink, Limits, ROLE_COPY_ENGINE, ROLE_OPERATOR};
+use crate::state::{self, CopyLink, CopyLinkExt, Limits, ROLE_COPY_ENGINE, ROLE_OPERATOR};
 use crate::util::*;
 
 /// What the instruction wants to do, already reduced to the fields the checks need.
@@ -59,22 +59,44 @@ pub fn authorize_or_refuse(
     }
 }
 
-/// The follower's copy link passed as the one trailing account: program-owned, a real
-/// `["copy", trader, leader]` PDA of this trader account, and active. Anything else is 7002.
-fn load_active_link(ctx: &Ctx) -> Result<CopyLink, GuardError> {
+/// The follower's copy link passed as the one trailing account: program-owned, a real `["copy", follower, leader]` PDA,
+/// and active. Anything else is 7002.
+///
+/// Cross-margin links are keyed by the account being traded. An isolated link (docs/14) is keyed by the wallet's PARENT
+/// account while the copy engine trades the box (child): presenting it for the parent is 6019, for another child of the
+/// same wallet 6020.
+fn load_active_link(ctx: &Ctx) -> Result<(CopyLink, Option<CopyLinkExt>), GuardError> {
     let Some(acct) = ctx.extra.first() else { return Err(GuardError::CopyLinkInactive) };
     if acct.owner() != &crate::ID || acct.data_len() < CopyLink::LEN {
         return Err(GuardError::CopyLinkInactive);
     }
-    let link: CopyLink = {
+    let (link, ext): (CopyLink, Option<CopyLinkExt>) = {
         let d = acct.try_borrow_data().map_err(|_| GuardError::CopyLinkInactive)?;
-        state::load(&d, CopyLink::LEN).map_err(|_| GuardError::CopyLinkInactive)?
+        (state::load(&d, CopyLink::LEN).map_err(|_| GuardError::CopyLinkInactive)?, CopyLink::read_ext(&d))
     };
-    let (expected, _) = pinocchio::pubkey::find_program_address(&[COPY, ctx.trader_account.key(), &link.leader_trader], &crate::ID);
-    if &expected != acct.key() || &link.follower_trader != ctx.trader_account.key() || link.active == 0 {
+    if link.active == 0 {
         return Err(GuardError::CopyLinkInactive);
     }
-    Ok(link)
+    let isolated = ext.as_ref().is_some_and(|e| e.isolated == 1);
+    let (keyed_by_traded, _) = pinocchio::pubkey::find_program_address(&[COPY, ctx.trader_account.key(), &link.leader_trader], &crate::ID);
+    if &keyed_by_traded == acct.key() && &link.follower_trader == ctx.trader_account.key() {
+        // The link is this account's own. Fine for a cross-margin link; an isolated link may only be used on its box.
+        return if isolated { Err(GuardError::NotIsolatedChild) } else { Ok((link, None)) };
+    }
+    if isolated {
+        // Is the traded account a child of the wallet the link is keyed by?
+        let facts = crate::isolated::read_trader(ctx.trader_account).map_err(|_| GuardError::CopyLinkInactive)?;
+        let parent = crate::isolated::phoenix_parent(&facts.authority, facts.pda_index);
+        let (keyed_by_parent, _) = pinocchio::pubkey::find_program_address(&[COPY, &parent, &link.leader_trader], &crate::ID);
+        if &keyed_by_parent == acct.key() && link.follower_trader == parent {
+            let e = ext.expect("isolated implies ext");
+            if &e.child_trader != ctx.trader_account.key() {
+                return Err(GuardError::ChildMismatch);
+            }
+            return Ok((link, Some(e)));
+        }
+    }
+    Err(GuardError::CopyLinkInactive)
 }
 
 /// Pyth cross-check (docs/09 D), run only while the session is closed and the owner switched it on.
@@ -128,7 +150,13 @@ pub fn run_guarded(
     // the link is how its max-loss limit (7001) is enforced, so it cannot be omitted.
     let link = if auth.role == ROLE_COPY_ENGINE {
         match load_active_link(ctx) {
-            Ok(link) => Some(link),
+            Ok((link, ext)) => {
+                // A box topped up by its owner may not be traded until the top-up has waited out the loosen delay.
+                if ext.as_ref().is_some_and(|e| e.pending_top_up > 0 && now < e.top_up_ready_ts) {
+                    return Err(refuse_with(&limits, GuardError::TopUpNotReady));
+                }
+                Some(link)
+            }
             Err(e) => return Err(refuse_with(&limits, e)),
         }
     } else {

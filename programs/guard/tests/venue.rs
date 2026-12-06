@@ -65,7 +65,7 @@ fn a_venue_that_cannot_answer_fails_closed() {
 #[test]
 fn risk_logic_does_not_import_phoenix_types() {
     const ADAPTER_FILES: &[&str] = &[
-        "phoenix.rs", "builder.rs", "escape.rs",
+        "phoenix.rs", "builder.rs", "escape.rs", "isolated.rs",
         "ix/init_limits.rs", "ix/guarded_limit_order.rs", "ix/guarded_market_order.rs",
         "ix/escape_enable.rs", "ix/escape_deposit.rs", "ix/escape_withdraw.rs",
     ];

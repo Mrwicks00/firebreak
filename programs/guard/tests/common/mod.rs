@@ -11,6 +11,7 @@
 #![allow(dead_code)]
 
 pub mod client;
+pub mod isolated;
 
 use std::io::{self, Write};
 use std::path::PathBuf;

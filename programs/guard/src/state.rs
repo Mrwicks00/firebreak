@@ -179,6 +179,33 @@ impl Caller {
 }
 impl CopyLink {
     pub const LEN: usize = 32 + 32 + 2 + 8 + 8 + 1 + 32 + 2;
+    /// A link created by `follow_isolated` carries a `CopyLinkExt` after the base fields. Links made by `follow`
+    /// are `LEN` bytes and have none, so every older link stays readable exactly as before.
+    pub const ISOLATED_LEN: usize = Self::LEN + CopyLinkExt::LEN;
+
+    pub fn read_ext(data: &[u8]) -> Option<CopyLinkExt> {
+        if data.len() < Self::ISOLATED_LEN {
+            return None;
+        }
+        load(&data[Self::LEN..Self::ISOLATED_LEN], CopyLinkExt::LEN).ok()
+    }
+}
+
+/// Isolated-box fields appended to a `CopyLink` (docs/14). The link is keyed by the PARENT trader account
+/// (`["copy", parent, leader]`); the copy engine trades `child_trader`, which has its own Limits and guard PDA.
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct CopyLinkExt {
+    pub child_trader: Key,
+    pub child_subaccount_index: u8,
+    pub isolated: u8,
+    /// Equity of the box when the link was opened (plus applied top-ups): what the owner put in.
+    pub funded_quote: u64,
+    /// A top-up queued by the owner that is still inside the loosen delay (0 = none).
+    pub pending_top_up: u64,
+    pub top_up_ready_ts: i64,
+}
+impl CopyLinkExt {
+    pub const LEN: usize = 32 + 1 + 1 + 8 + 8 + 8;
 }
 impl Operator {
     pub const LEN: usize = 32 + 32 + 2 + 32;

@@ -22,6 +22,9 @@ pub const TAG_ESCAPE_REFUSED: u8 = 13;
 pub const TAG_HOME_CHANGE: u8 = 14;
 pub const TAG_COOLOFF_STARTED: u8 = 15;
 pub const TAG_EVENT_RISK_SET: u8 = 16;
+pub const TAG_ISOLATED_OPENED: u8 = 17;
+pub const TAG_TOP_UP_QUEUED: u8 = 18;
+pub const TAG_TOP_UP_APPLIED: u8 = 19;
 
 #[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct OrderAllowed {
@@ -66,6 +69,35 @@ pub struct Followed {
     pub start_equity: i64,
     pub leader_operator: Key,
     pub fee_bps: u16,
+    pub ts: i64,
+}
+
+/// A copy opened in its own isolated Phoenix subaccount (docs/14). `Followed` is emitted too, keyed by the parent.
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct IsolatedOpened {
+    pub parent_trader: Key,
+    pub child_trader: Key,
+    pub leader_trader: Key,
+    pub child_subaccount_index: u8,
+    pub funded_quote: u64,
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct TopUpQueued {
+    pub child_trader: Key,
+    pub leader_trader: Key,
+    pub amount: u64,
+    pub ready_ts: i64,
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct TopUpApplied {
+    pub child_trader: Key,
+    pub leader_trader: Key,
+    pub amount: u64,
+    pub funded_quote: u64,
     pub ts: i64,
 }
 
