@@ -117,11 +117,25 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     if (!c) throw new Error("Connect a wallet first.");
     const feature = c.wallet.features[SolanaSignTransaction] as SolanaSignTransactionFeature[typeof SolanaSignTransaction];
     const chain = (c.account.chains.find((x) => x === "solana:mainnet") ?? c.account.chains.find((x) => x.startsWith("solana:"))) as `solana:${string}`;
+    const notAuthorized = (e: unknown) => /not been authorized|unauthorized|4100/i.test(e instanceof Error ? e.message : String(e));
+    const run = async (account: WalletAccount, list: string[]) => (await feature.signTransaction(...list.map((t) => ({ account, transaction: toBytes(t), chain })))).map((o) => toB64(o.signedTransaction));
     try {
-      const out = await feature.signTransaction(...txs.map((t) => ({ account: c.account, transaction: toBytes(t), chain })));
-      return out.map((o) => toB64(o.signedTransaction));
+      try {
+        return await run(c.account, txs);
+      } catch (e) {
+        if (!notAuthorized(e)) throw e;
+        // The wallet answered our quiet reconnect but does not treat this site as approved (or a batch was not allowed).
+        // Ask it to connect properly (the person approves in the wallet), then try again, one transaction at a time.
+        const { accounts } = await (c.wallet.features[StandardConnect] as StandardConnectFeature[typeof StandardConnect]).connect();
+        const account = solAccount(accounts) ?? c.account;
+        if (account.address !== c.account.address) throw new Error("Your wallet switched to a different account. Reconnect, then try again.");
+        const out: string[] = [];
+        for (const t of txs) out.push(...(await run(account, [t])));
+        return out;
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
+      if (notAuthorized(e)) throw new Error("Your wallet has not approved this site yet. Open the wallet, unlock it, then press Disconnect and Connect in the app and approve the connection.");
       throw new Error(/reject|denied|cancel|closed/i.test(msg) ? "You declined the request in your wallet." : msg || "The wallet could not sign.");
     }
   }, []);
