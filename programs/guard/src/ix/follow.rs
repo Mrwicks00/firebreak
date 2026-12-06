@@ -7,6 +7,7 @@
 //! operator registration's (immutable) fee on every copied order; the fee is stored in the link.
 //! A copy-engine caller then needs this link on every order (7001/7002).
 
+use crate::venue::Venue;
 use borsh::{BorshDeserialize, BorshSerialize};
 use pinocchio::instruction::Signer;
 use pinocchio::program_error::ProgramError;
@@ -82,7 +83,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         return Err(GuardError::LoosenDelayTooShort.into());
     }
     let bump = [verify_pda(link_pda, &[COPY, &follower, &p.leader_trader])?];
-    let equity = ctx.view_margin()?.effective_collateral_quote_lots;
+    let equity = ctx.margin()?.equity;
     let s = seeds!(COPY, &follower, &p.leader_trader, &bump);
     create_pda(ctx.caller, link_pda, CopyLink::LEN, &[Signer::from(&s)])?;
     let link = CopyLink {

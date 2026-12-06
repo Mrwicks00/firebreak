@@ -6,6 +6,7 @@
 //! cannot flatten at any price; the owner is exempt, for emergency exits. Accounts: see
 //! `phoenix.rs` layout.
 
+use crate::venue::Venue;
 use pinocchio::ProgramResult;
 use pinocchio::account_info::AccountInfo;
 
@@ -21,19 +22,19 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let ctx = Ctx::load(accounts, p.global_trader_index_count, p.active_trader_buffer_count)?;
     let mut limits = load_bound_limits(&ctx)?;
     let (now, _) = clock()?;
-    let (asset_id, _) = ctx.market_info()?;
+    let asset_id = ctx.market()?.asset_id;
     let auth = authorize_or_refuse(&ctx, &limits, asset_id, now, true)?;
     if !auth.is_owner {
-        let (_, tick_size) = ctx.market_info()?;
+        let tick_size = ctx.market()?.tick_size;
         let (_, slot) = clock()?;
-        let bbo = ctx.view_bbo()?;
+        let mark = ctx.mark()?;
         let pre = PreTrade {
             asset_id,
             base_lots: p.num_base_lots,
             price_ticks: p.price_in_ticks,
             tick_size,
-            mark_ticks: bbo.mark_price_ticks,
-            mark_slot: bbo.mark_price_last_updated_slot,
+            mark_ticks: mark.ticks,
+            mark_slot: mark.last_updated_slot,
             slot,
             now,
             equity: 0,

@@ -13,6 +13,7 @@ pub mod util;
 pub mod order;
 pub mod pending;
 pub mod pyth;
+pub mod venue;
 pub mod phoenix;
 pub mod rules;
 pub mod seeds;

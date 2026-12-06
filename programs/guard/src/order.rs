@@ -5,6 +5,7 @@
 //! Any refusal logs `OrderRefused` and returns the specific error; the transaction reverts, so a
 //! refused order never reaches the book and a post-trade breach un-does the order it just made.
 
+use crate::venue::{MarketInfo, Venue};
 use pinocchio::program_error::ProgramError;
 use pinocchio::msg;
 
@@ -101,7 +102,7 @@ fn pyth_stage(ctx: &Ctx, asset_id: u64, tick_size: u64, mark_ticks: u64, now: i6
         let d = price_acc.try_borrow_data().map_err(|_| GuardError::PythUnavailable)?;
         crate::pyth::parse_price_update_v2(&d).ok_or(GuardError::PythUnavailable)?
     };
-    let bld = ctx.base_lots_decimals().map_err(|_| GuardError::PythUnavailable)?;
+    let bld = ctx.market().map_err(|_| GuardError::PythUnavailable)?.base_lots_decimals;
     let phoenix = crate::pyth::phoenix_micro_usd(mark_ticks, tick_size, bld).ok_or(GuardError::PythUnavailable)?;
     crate::pyth::check(&cfg.rules, feed, &price, phoenix, now)
 }
@@ -114,7 +115,7 @@ pub fn run_guarded(
 ) -> Result<(), ProgramError> {
     let mut limits = load_bound_limits(ctx)?;
     let (now, slot) = clock()?;
-    let (asset_id, tick_size) = ctx.market_info()?;
+    let MarketInfo { asset_id, tick_size, .. } = ctx.market()?;
     let auth = authorize_or_refuse(ctx, &limits, asset_id, now, false)?;
     let caller = auth.caller_key;
     // keepers may only reduce risk / cancel; event signalers may only signal (neither may add risk)
@@ -172,9 +173,9 @@ pub fn run_guarded(
 
     // Stage 2: mark freshness and band, before any margin read (Phoenix rejects margin views on
     // a stale mark with its own error, which would hide ours).
-    let bbo = ctx.view_bbo()?;
-    pre.mark_ticks = bbo.mark_price_ticks;
-    pre.mark_slot = bbo.mark_price_last_updated_slot;
+    let mark = ctx.mark()?;
+    pre.mark_ticks = mark.ticks;
+    pre.mark_slot = mark.last_updated_slot;
     if let Err(e) = checks::pre_mark(&limits, &pre) {
         return Err(refuse_with(&limits, e));
     }
@@ -187,14 +188,14 @@ pub fn run_guarded(
 
     // Stage 3: equity. The loss window opens at the first guarded order and rolls only when it
     // has run its course.
-    let before = ctx.view_margin().map_err(|e| {
+    let before = ctx.margin().map_err(|e| {
         if e == ProgramError::Custom(checks::PHOENIX_MARK_UNAVAILABLE) {
             refuse_with(&limits, GuardError::MarkPriceStale)
         } else {
             e
         }
     })?;
-    pre.equity = before.effective_collateral_quote_lots;
+    pre.equity = before.equity;
     if checks::window_expired(&limits, now) {
         checks::roll_window(&mut limits, now, pre.equity);
     }
@@ -204,9 +205,9 @@ pub fn run_guarded(
 
     place(ctx, builder.as_ref())?;
 
-    let after = ctx.view_margin()?;
-    let position = ctx.view_asset(asset_id as u32)?;
-    if let Err(e) = checks::post_trade(&limits, position.position_value_quote_lots, after.effective_collateral_quote_lots, pre.session_closed, now) {
+    let after = ctx.margin()?;
+    let position_value = ctx.position_value(asset_id)?;
+    if let Err(e) = checks::post_trade(&limits, position_value, after.equity, pre.session_closed, now) {
         return Err(refuse_with(&limits, e));
     }
 

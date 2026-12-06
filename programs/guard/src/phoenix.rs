@@ -112,7 +112,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `(asset_id, tick_size_in_quote_lots_per_base_lot)` from the orderbook header.
-    pub fn market_info(&self) -> Result<(u64, u64), ProgramError> {
+    fn phoenix_market(&self) -> Result<(u64, u64), ProgramError> {
         let data = self.orderbook.try_borrow_data()?;
         let ob = Orderbook::try_from_account_bytes(&data).map_err(|_| ProgramError::InvalidAccountData)?;
         let h = ob.header();
@@ -120,7 +120,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// `base_lots_decimals` of the market (price conversion to USD).
-    pub fn base_lots_decimals(&self) -> Result<i8, ProgramError> {
+    fn phoenix_base_lots_decimals(&self) -> Result<i8, ProgramError> {
         let data = self.orderbook.try_borrow_data()?;
         let ob = Orderbook::try_from_account_bytes(&data).map_err(|_| ProgramError::InvalidAccountData)?;
         Ok(ob.header().base_lots_decimals())
@@ -129,7 +129,7 @@ impl<'a> Ctx<'a> {
     /// True when Phoenix itself has the asset in an after-hours session: a commodity/RWA market
     /// whose `is_commodities_after_hours` flag is set in the perp asset map. Crypto markets are
     /// never closed. Fails closed (error) if the asset is not in the map.
-    pub fn session_closed(&self, asset_id: u64) -> Result<bool, ProgramError> {
+    fn phoenix_session_closed(&self, asset_id: u64) -> Result<bool, ProgramError> {
         let data = self.perp_asset_map.try_borrow_data()?;
         let map = PerpAssetMap::try_from_account_bytes(&data).map_err(|_| ProgramError::InvalidAccountData)?;
         for entry in map.iter() {
@@ -155,7 +155,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Mark/index price and their last-updated slots (Hawkeye `ViewBbo` return data).
-    pub fn view_bbo(&self) -> Result<ix::hawkeye::ViewBboReturn, ProgramError> {
+    fn hawkeye_bbo(&self) -> Result<ix::hawkeye::ViewBboReturn, ProgramError> {
         let mut infos: Vec<&AccountInfo> = Vec::with_capacity(8 + self.global_trader_index.len() + self.active_trader_buffer.len());
         infos.push(self.phoenix_program);
         infos.push(self.global_config);
@@ -168,14 +168,14 @@ impl<'a> Ctx<'a> {
         self.hawkeye::<ix::hawkeye::ViewBboReturn>(&infos, &data, "view_bbo")
     }
 
-    pub fn view_margin(&self) -> Result<ix::hawkeye::ViewMarginReturn, ProgramError> {
+    fn hawkeye_margin(&self) -> Result<ix::hawkeye::ViewMarginReturn, ProgramError> {
         let infos = self.trader_view_infos();
         let data = ix::HawkeyeInstruction::ViewMargin.discriminant();
         self.hawkeye::<ix::hawkeye::ViewMarginReturn>(&infos, &data, "view_margin")
     }
 
     /// The trader's position in one asset (value in quote lots, signed).
-    pub fn view_asset(&self, asset_id: u32) -> Result<ix::hawkeye::ViewAssetReturn, ProgramError> {
+    fn hawkeye_asset(&self, asset_id: u32) -> Result<ix::hawkeye::ViewAssetReturn, ProgramError> {
         let infos = self.trader_view_infos();
         let mut data = [0u8; 16];
         data[..8].copy_from_slice(&ix::HawkeyeInstruction::ViewMarginForAsset.discriminant());
@@ -278,3 +278,24 @@ pub fn log_matching_response(label: &str, phoenix_program: &AccountInfo) {
 
 pub const FLAGS_NONE: OrderFlags = OrderFlags::None;
 pub const FLAGS_REDUCE_ONLY: OrderFlags = OrderFlags::ReduceOnly;
+
+impl crate::venue::Venue for Ctx<'_> {
+    fn market(&self) -> Result<crate::venue::MarketInfo, ProgramError> {
+        let (asset_id, tick_size) = self.phoenix_market()?;
+        Ok(crate::venue::MarketInfo { asset_id, tick_size, base_lots_decimals: self.phoenix_base_lots_decimals()? })
+    }
+    fn session_closed(&self, asset_id: u64) -> Result<bool, ProgramError> {
+        self.phoenix_session_closed(asset_id)
+    }
+    fn mark(&self) -> Result<crate::venue::Mark, ProgramError> {
+        let b = self.hawkeye_bbo()?;
+        Ok(crate::venue::Mark { ticks: b.mark_price_ticks, last_updated_slot: b.mark_price_last_updated_slot })
+    }
+    fn margin(&self) -> Result<crate::venue::Margin, ProgramError> {
+        let m = self.hawkeye_margin()?;
+        Ok(crate::venue::Margin { equity: m.effective_collateral_quote_lots, liquidatable: m.is_liquidatable != 0 })
+    }
+    fn position_value(&self, asset_id: u64) -> Result<i64, ProgramError> {
+        Ok(self.hawkeye_asset(asset_id as u32)?.position_value_quote_lots)
+    }
+}

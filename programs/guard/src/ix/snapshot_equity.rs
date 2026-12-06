@@ -2,6 +2,7 @@
 //! when the window is unset or has expired, so nobody can reset it early to forgive a loss.
 //! Accounts: see `phoenix.rs` layout (caller slots unused).
 
+use crate::venue::Venue;
 use borsh::{BorshDeserialize, BorshSerialize};
 use pinocchio::account_info::AccountInfo;
 use pinocchio::program_error::ProgramError;
@@ -28,7 +29,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         msg!("guard: loss window still running");
         return Err(ProgramError::InvalidArgument);
     }
-    let equity = ctx.view_margin()?.effective_collateral_quote_lots;
+    let equity = ctx.margin()?.equity;
     checks::roll_window(&mut limits, now, equity);
     save_limits(ctx.limits, &limits)?;
     events::emit(

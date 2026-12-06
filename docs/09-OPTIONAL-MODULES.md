@@ -18,6 +18,9 @@
 
 ## C. Venue adapters
 - Put the order/margin calls behind a `Venue` trait so the same limits work on Velocity (Drift v2 fork, open source) and other CPI-able perps. Phoenix first; adapters later.
+- Built (section 9): `programs/guard/src/venue.rs`, a read-side `Venue` trait (`market`, `session_closed`, `mark`, `margin`, `position_value`) in venue-neutral types. `Ctx` (Phoenix + Hawkeye) is the only implementation, and its Phoenix-specific reads are now private, so the order pipeline, reduce-only, cancel, snapshot, follow and cool-off go through the trait. Order placement stays venue-specific: `run_guarded` already takes the CPI as a closure. Behaviour is unchanged (all 12 existing suites pass identically).
+- Enforced, not just intended: `tests/venue.rs` fails if any file outside the adapter list (`phoenix.rs`, `builder.rs`, `escape*`, `init_limits`, the two place-order instructions) names a Phoenix or Hawkeye type, and a fake non-Phoenix venue drives the real `post_trade` and `cooloff_trigger` checks.
+- Not built: a Velocity adapter. I have not verified Velocity's program id, account layouts or margin math, and the account-validation, escape (withdraw pinning) and placement parts are per-venue work, not just reads. Adding a venue means: implement `Venue` for its account context, write its place/cancel CPIs and its `Ctx` loader, and add its own escape module. The trait does not make that free; it makes the limits venue-independent.
 
 ## D. Pyth cross-check (Xorr-style)
 - Before any stock-perp entry while closed, compare Phoenix mark with Pyth `Equity.US.<TICKER>/USD` (read from its Solana price account); refuse if drift > N bps. Complements weekend mode.

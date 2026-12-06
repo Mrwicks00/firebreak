@@ -1,6 +1,7 @@
 //! `guarded_cancel` (allowed caller or owner): cancel a resting order. Reducing risk is never
 //! blocked: no pause, size, band, loss or weekend checks. Accounts: see `phoenix.rs` layout.
 
+use crate::venue::Venue;
 use borsh::{BorshDeserialize, BorshSerialize};
 use pinocchio::ProgramResult;
 use pinocchio::account_info::AccountInfo;
@@ -23,7 +24,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let ctx = Ctx::load(accounts, p.global_trader_index_count, p.active_trader_buffer_count)?;
     let limits = load_bound_limits(&ctx)?;
     let (now, _) = clock()?;
-    let (asset_id, _) = ctx.market_info()?;
+    let asset_id = ctx.market()?.asset_id;
     authorize_or_refuse(&ctx, &limits, asset_id, now, true)?;
     ctx.cancel(p.node_pointer, p.price_in_ticks, p.order_sequence_number)
 }

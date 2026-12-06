@@ -4,6 +4,7 @@
 //! stranger can neither grief nor release. Refused with 6015 when the module is off or unwarranted.
 //! Accounts: same layout as `snapshot_equity` (see `phoenix.rs`; caller slots unused).
 
+use crate::venue::Venue;
 use borsh::{BorshDeserialize, BorshSerialize};
 use pinocchio::ProgramResult;
 use pinocchio::account_info::AccountInfo;
@@ -26,8 +27,8 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let ctx = Ctx::load(accounts, p.global_trader_index_count, p.active_trader_buffer_count)?;
     let mut limits = load_bound_limits(&ctx)?;
     let (now, _) = clock()?;
-    let margin = ctx.view_margin()?;
-    let Some((until, reason)) = checks::cooloff_trigger(&limits, margin.effective_collateral_quote_lots, margin.is_liquidatable != 0, now) else {
+    let margin = ctx.margin()?;
+    let Some((until, reason)) = checks::cooloff_trigger(&limits, margin.equity, margin.liquidatable, now) else {
         return Err(refuse(&limits, ctx.caller.key(), 0, GuardError::CoolOffNotWarranted, now));
     };
     limits.cooloff_until_ts = until;
