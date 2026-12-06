@@ -12,6 +12,8 @@ pub const COPY: &[u8] = b"copy";
 pub const OPERATOR: &[u8] = b"operator";
 /// `["exit", owner]`: the escape-hatch exit authority. Phoenix authority of an opt-in trader account.
 pub const EXIT: &[u8] = b"exit";
+/// `["pyth", trader_account]`: optional Pyth cross-check config (feeds, drift and age limits).
+pub const PYTH: &[u8] = b"pyth";
 /// `["config"]`: constants only; no admin.
 pub const CONFIG: &[u8] = b"config";
 
@@ -37,4 +39,7 @@ pub fn config_pda() -> (Pubkey, u8) {
 }
 pub fn exit_pda(owner: &Pubkey) -> (Pubkey, u8) {
     find_program_address(&[EXIT, owner], &crate::ID)
+}
+pub fn pyth_pda(trader_account: &Pubkey) -> (Pubkey, u8) {
+    find_program_address(&[PYTH, trader_account], &crate::ID)
 }

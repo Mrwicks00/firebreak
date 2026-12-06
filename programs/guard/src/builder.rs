@@ -25,8 +25,10 @@ use crate::seeds::{GUARD, OPERATOR};
 use crate::state::{self, Operator};
 
 pub const BUILDER_EXTRA_ACCOUNTS: usize = 8;
-/// Most trailing accounts an order may carry: copy link + builder accounts.
-pub const MAX_ORDER_EXTRA: usize = 1 + BUILDER_EXTRA_ACCOUNTS;
+/// Most trailing accounts an order may carry: copy link + builder accounts + Pyth pair.
+/// Trailing Pyth accounts `[pyth_config, pyth_price]` (docs/09 D), stripped before the rest is parsed.
+pub const PYTH_EXTRA_ACCOUNTS: usize = 2;
+pub const MAX_ORDER_EXTRA: usize = 1 + BUILDER_EXTRA_ACCOUNTS + PYTH_EXTRA_ACCOUNTS;
 
 pub struct Builder<'a> {
     pub flight_program: &'a AccountInfo,

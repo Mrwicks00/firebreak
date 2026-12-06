@@ -38,6 +38,8 @@ pub struct Ctx<'a> {
     pub global_trader_index: &'a [AccountInfo],
     pub active_trader_buffer: &'a [AccountInfo],
     pub extra: &'a [AccountInfo],
+    /// `[pyth_config, pyth_price]` when the order ends with the trader's Pyth config PDA (stripped from `extra`).
+    pub pyth: Option<(&'a AccountInfo, &'a AccountInfo)>,
     pub guard_bump: u8,
 }
 
@@ -78,6 +80,16 @@ impl<'a> Ctx<'a> {
             msg!("guard: perp asset map not owned by Phoenix");
             return Err(ProgramError::IllegalOwner);
         }
+        let mut extra = &accounts[end..];
+        let mut pyth = None;
+        if extra.len() >= crate::builder::PYTH_EXTRA_ACCOUNTS {
+            let at = extra.len() - crate::builder::PYTH_EXTRA_ACCOUNTS;
+            let (expected, _) = find_program_address(&[crate::seeds::PYTH, accounts[5].key()], &crate::ID);
+            if &expected == extra[at].key() {
+                pyth = Some((&extra[at], &extra[at + 1]));
+                extra = &extra[..at];
+            }
+        }
         Ok(Self {
             phoenix_program: &accounts[0],
             hawkeye_program: &accounts[1],
@@ -93,7 +105,8 @@ impl<'a> Ctx<'a> {
             caller_pda: &accounts[11],
             global_trader_index: &accounts[FIXED..FIXED + gti],
             active_trader_buffer: &accounts[FIXED + gti..end],
-            extra: &accounts[end..],
+            extra,
+            pyth,
             guard_bump,
         })
     }
@@ -104,6 +117,13 @@ impl<'a> Ctx<'a> {
         let ob = Orderbook::try_from_account_bytes(&data).map_err(|_| ProgramError::InvalidAccountData)?;
         let h = ob.header();
         Ok((h.asset_id() as u64, h.tick_size_in_quote_lots_per_base_lot().as_inner()))
+    }
+
+    /// `base_lots_decimals` of the market (price conversion to USD).
+    pub fn base_lots_decimals(&self) -> Result<i8, ProgramError> {
+        let data = self.orderbook.try_borrow_data()?;
+        let ob = Orderbook::try_from_account_bytes(&data).map_err(|_| ProgramError::InvalidAccountData)?;
+        Ok(ob.header().base_lots_decimals())
     }
 
     /// True when Phoenix itself has the asset in an after-hours session: a commodity/RWA market

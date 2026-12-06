@@ -18,6 +18,8 @@ const NEXT_STEP: Record<number, string> = {
   6012: "Pass the guard account that belongs to this trader account.",
   6013: "Try again when the market price is fresh; the oracle was stale.",
   6014: "The owner raises the loosen delay to at least 72 hours first, then follows.",
+  6016: "Wait for the market to reopen, or for Phoenix and Pyth prices to converge; do not force the entry.",
+  6017: "Post a fresh Pyth price update for this market in the same transaction, then retry.",
   6015: "Nothing to do: the cool-off starts only after a verified loss-budget breach or when the account is liquidatable.",
   7001: "Copying stopped because this follow reached its maximum loss; unfollow and follow again to reset the baseline.",
   7002: "Follow the leader first (or check the link was not closed).",

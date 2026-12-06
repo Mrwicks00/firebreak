@@ -30,6 +30,8 @@ export const IX = {
   ESCAPE_HOME_APPLY: 22,
   ESCAPE_HOME_CANCEL: 23,
   TRIGGER_COOLOFF: 24,
+  SET_PYTH: 25,
+  APPLY_PYTH: 26,
 } as const;
 
 export const ROLE = { Agent: 0, Operator: 1, CopyEngine: 2, Keeper: 3 } as const;
@@ -368,3 +370,21 @@ export function escapeWithdrawInstruction(
 
 /** `trigger_cooloff` (anyone): same accounts as `snapshot_equity`; only warranted triggers succeed (else 6015). */
 export const triggerCooloffData = (gti: number, atb: number): Uint8Array => new Writer().u8(IX.TRIGGER_COOLOFF).u8(gti).u8(atb).finish();
+
+// ---- Pyth cross-check (docs/09 D) ----
+export interface PythRules {
+  maxDriftBps: number; // 0 = off
+  maxAgeSecs: number;
+  maxConfBps: number;
+  /** up to 8 (asset id, 32-byte feed id as hex) pairs */
+  feeds: { assetId: bigint; feedIdHex: string }[];
+}
+export function setPythData(r: PythRules): Uint8Array {
+  if (r.feeds.length > 8) throw new Error("at most 8 Pyth feeds");
+  const w = new Writer().u8(IX.SET_PYTH).u16(r.maxDriftBps).u32(r.maxAgeSecs).u16(r.maxConfBps);
+  for (let i = 0; i < 8; i++) {
+    const f = r.feeds[i];
+    w.u64(f ? f.assetId : 0n).bytes(f ? Uint8Array.from(Buffer.from(f.feedIdHex, "hex")) : new Uint8Array(32));
+  }
+  return w.finish();
+}

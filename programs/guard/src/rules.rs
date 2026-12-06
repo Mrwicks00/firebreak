@@ -169,6 +169,7 @@ impl Limits {
             paused: 0,
             total_allowed: 0,
             total_refused: 0,
+            pyth_on: 0,
         };
         l.set_rules(rules);
         l

@@ -63,6 +63,8 @@ pub struct Limits {
     pub paused: u8,
     pub total_allowed: u64,
     pub total_refused: u64,
+    /// The Pyth cross-check is switched on (set and cleared only by `set_pyth` / `apply_pyth`).
+    pub pyth_on: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
@@ -112,9 +114,58 @@ impl Exit {
     pub const LEN: usize = 32 * 4 + 8 + 4 + 1;
 }
 
+pub const MAX_PYTH_FEEDS: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, BorshSerialize, BorshDeserialize)]
+pub struct PythFeed {
+    pub asset_id: u64,
+    /// All zero = empty slot.
+    pub feed_id: [u8; 32],
+}
+
+/// The knobs of the Pyth cross-check. `max_drift_bps == 0` means the cross-check is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, BorshSerialize, BorshDeserialize)]
+pub struct PythRules {
+    pub max_drift_bps: u16,
+    pub max_age_secs: u32,
+    /// Largest accepted confidence interval, in bps of the Pyth price.
+    pub max_conf_bps: u16,
+    pub feeds: [PythFeed; MAX_PYTH_FEEDS],
+}
+
+/// `["pyth", trader_account]`: the rules in force plus at most one queued loosening.
+#[derive(Debug, Clone, PartialEq, Eq, Default, BorshSerialize, BorshDeserialize)]
+pub struct PythConfig {
+    pub trader_account: Key,
+    pub rules: PythRules,
+    pub pending: PythRules,
+    /// 0 = nothing queued.
+    pub pending_ready_ts: i64,
+}
+impl PythRules {
+    pub const LEN: usize = 2 + 4 + 2 + 40 * MAX_PYTH_FEEDS;
+    pub fn feed_for(&self, asset_id: u64) -> Option<&[u8; 32]> {
+        self.feeds.iter().find(|f| f.asset_id == asset_id && f.feed_id != [0; 32]).map(|f| &f.feed_id)
+    }
+    /// `self` is at least as strict as `old`: not looser on drift, age or confidence, keeps every old feed.
+    pub fn is_at_least_as_tight_as(&self, old: &PythRules) -> bool {
+        if old.max_drift_bps == 0 {
+            return true; // the check was off: turning it on, or leaving it off, never loosens
+        }
+        self.max_drift_bps != 0
+            && self.max_drift_bps <= old.max_drift_bps
+            && self.max_age_secs <= old.max_age_secs
+            && self.max_conf_bps <= old.max_conf_bps
+            && old.feeds.iter().filter(|f| f.feed_id != [0; 32]).all(|f| self.feed_for(f.asset_id) == Some(&f.feed_id))
+    }
+}
+impl PythConfig {
+    pub const LEN: usize = 32 + PythRules::LEN * 2 + 8;
+}
+
 impl Limits {
     pub const LEN: usize = 1 + 32 + 32 + 8 * 16 * 2 + 8 + 8 + 2 + 2 + 8 + 4 + 8 + 8 + 1 + 2 + 4 + 8
-        + (1 + 64 + 8) + 4 + 1 + 8 + 8;
+        + (1 + 64 + 8) + 4 + 1 + 8 + 8 + 1;
 }
 impl Caller {
     pub const LEN: usize = 32 + 1 + 8 + 8;

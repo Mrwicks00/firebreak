@@ -65,6 +65,7 @@ struct Operator { authority: Pubkey, builder_code: Pubkey, fee_bps: u16, name: [
 | `escape_deposit` (19) | owner | vault token account -> Phoenix deposit, signed by the exit PDA |
 | `escape_withdraw` (20) | owner or keeper (role 3) | Phoenix withdraw to the vault, forwarded to `home`'s token account in the same tx (8001 / 8002); keeper path also pauses |
 | `trigger_cooloff` (24) | anyone | start the cool-off when Hawkeye shows the account liquidatable or equity below the open loss window's budget (6015 otherwise); never shortens a running one |
+| `set_pyth` (25) / `apply_pyth` (26) | owner / anyone | configure the Pyth cross-check (stricter = at once, looser or off = after the loosen delay, 6011 early) |
 | `escape_home_queue` (21) / `escape_home_apply` (22) / `escape_home_cancel` (23) | owner / anyone (after delay, 8003) / owner | delayed home-wallet change |
 
 ## Section 3 implementation notes (2026-12-05)
@@ -111,6 +112,8 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 6013 | MarkPriceStale (mark older than `MAX_MARK_AGE_SLOTS`, so the band cannot be verified) |
 | 6014 | LoosenDelayTooShort (`follow` needs the follower's loosen delay >= 72h) |
 | 6015 | CoolOffNotWarranted (`trigger_cooloff` when the module is off or no verified trigger) |
+| 6016 | PythDrift (Phoenix mark differs from the Pyth price by more than `max_drift_bps` while the session is closed) |
+| 6017 | PythUnavailable (cross-check on but no usable Pyth price: missing accounts, wrong feed or owner, stale, low confidence) |
 | 7001 | CopyMaxLossHit |
 | 7002 | CopyLinkInactive |
 | 7003 | CopyBuilderMissing (link carries a leader fee but the order has no Flight builder accounts) |
@@ -166,3 +169,9 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 - Check 8 (after weekend) in `pre_loss`: `cooloff_until_ts != 0 && now < cooloff_until_ts` -> 6010. `PreTrade` gained `now`. Reduce-only and cancels skip it like every other risk check.
 - Event tag 15 `CoolOffStarted { trader, until_ts, reason (0 loss budget, 1 liquidatable), ts }`; instruction tag 24.
 - A refused order reverts, so it cannot record a cool-off itself; `trigger_cooloff` is the separate, permissionless write. It fires only on what the program reads from Hawkeye: `is_liquidatable`, or equity below the *open* window's budget (a stale window never triggers). A liquidation that already happened is not provable on-chain, so it is not a trigger.
+
+### Section 9 implementation notes: Pyth cross-check (docs/09 D)
+- State: PDA `["pyth", trader_account]` = `PythConfig { trader_account, rules, pending, pending_ready_ts }` (`LEN` 696); `Limits.pyth_on` (u8, last field) tells the order path the check is mandatory, so omitting the accounts cannot skip it. Only `set_pyth` / `apply_pyth` change the flag.
+- Order path: after the mark read, if `pyth_on` and Phoenix has the session closed, the order must end with `[pyth_config PDA, pyth price account]` (stripped from `ctx.extra` before the copy link / builder accounts are parsed). A market with no feed in the config is exempt. Refusals: 6017 (anything unusable, fail closed), 6016 (usable price, too far from the mark). Reduce-only and cancels never need it.
+- Price account rules: owned by the Pyth receiver `rec5EKM…`, discriminator `22f123639d7ef4cd`, fully verified, feed id equal to the owner's configured id for that market, `publish_time` within `max_age_secs` and not >60 s in the future, confidence <= `max_conf_bps`, drift compared by cross-multiplication (exact). Phoenix mark in micro-USD = `ticks x tick_size x 10^base_lots_decimals` (checked against the SDK's `usdToTicks`).
+- Verified against the real mainnet `Equity.US.NVDA/USD` push account (fixture `tests/fixtures/pyth_nvda_us_push.bin`, 134 bytes, read-only copy). That account was last published 2026-08-26, so nobody keeps it fresh: callers must post a fresh update (Pyth pull model) before the order.

@@ -76,6 +76,36 @@ fn load_active_link(ctx: &Ctx) -> Result<CopyLink, GuardError> {
     Ok(link)
 }
 
+/// Pyth cross-check (docs/09 D), run only while the session is closed and the owner switched it on.
+/// A market with no feed configured is exempt (the owner chose which markets to cross-check).
+fn pyth_stage(ctx: &Ctx, asset_id: u64, tick_size: u64, mark_ticks: u64, now: i64) -> Result<(), GuardError> {
+    let Some((cfg_acc, price_acc)) = ctx.pyth else { return Err(GuardError::PythUnavailable) };
+    if cfg_acc.owner() != &crate::ID || cfg_acc.data_len() < state::PythConfig::LEN {
+        return Err(GuardError::PythUnavailable);
+    }
+    let cfg: state::PythConfig = {
+        let d = cfg_acc.try_borrow_data().map_err(|_| GuardError::PythUnavailable)?;
+        state::load(&d, state::PythConfig::LEN).map_err(|_| GuardError::PythUnavailable)?
+    };
+    if &cfg.trader_account != ctx.trader_account.key() {
+        return Err(GuardError::PythUnavailable);
+    }
+    let Some(feed) = cfg.rules.feed_for(asset_id) else { return Ok(()) };
+    if cfg.rules.max_drift_bps == 0 {
+        return Ok(());
+    }
+    if price_acc.owner() != &crate::pyth::PYTH_RECEIVER {
+        return Err(GuardError::PythUnavailable);
+    }
+    let price = {
+        let d = price_acc.try_borrow_data().map_err(|_| GuardError::PythUnavailable)?;
+        crate::pyth::parse_price_update_v2(&d).ok_or(GuardError::PythUnavailable)?
+    };
+    let bld = ctx.base_lots_decimals().map_err(|_| GuardError::PythUnavailable)?;
+    let phoenix = crate::pyth::phoenix_micro_usd(mark_ticks, tick_size, bld).ok_or(GuardError::PythUnavailable)?;
+    crate::pyth::check(&cfg.rules, feed, &price, phoenix, now)
+}
+
 /// Run a full risk-increasing order. `place` performs the Phoenix CPI.
 pub fn run_guarded(
     ctx: &Ctx,
@@ -146,6 +176,12 @@ pub fn run_guarded(
     pre.mark_slot = bbo.mark_price_last_updated_slot;
     if let Err(e) = checks::pre_mark(&limits, &pre) {
         return Err(refuse_with(&limits, e));
+    }
+
+    if pre.session_closed && limits.pyth_on != 0 {
+        if let Err(e) = pyth_stage(ctx, asset_id, tick_size, pre.mark_ticks, now) {
+            return Err(refuse_with(&limits, e));
+        }
     }
 
     // Stage 3: equity. The loss window opens at the first guarded order and rolls only when it

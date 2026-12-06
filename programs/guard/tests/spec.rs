@@ -89,6 +89,7 @@ fn sample_limits() -> Limits {
         paused: 0,
         total_allowed: 6,
         total_refused: 7,
+        pyth_on: 1,
     }
 }
 
@@ -101,6 +102,9 @@ fn state_lens_equal_real_encoded_sizes() {
     assert_eq!(to_vec(&link).unwrap().len(), CopyLink::LEN);
     let op = Operator { authority: [1; 32], builder_code: [2; 32], fee_bps: 5, name: [0; 32] };
     assert_eq!(to_vec(&op).unwrap().len(), Operator::LEN);
+    let exit = Exit { owner: [1; 32], trader_account: [2; 32], home: [3; 32], pending_home: [4; 32], pending_ready_ts: 5, home_delay_secs: 6, bump: 7 };
+    assert_eq!(to_vec(&exit).unwrap().len(), Exit::LEN);
+    assert_eq!(to_vec(&PythConfig::default()).unwrap().len(), PythConfig::LEN);
 }
 
 #[test]

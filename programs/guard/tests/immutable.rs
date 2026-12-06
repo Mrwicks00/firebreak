@@ -38,7 +38,11 @@ fn the_program_source_has_no_key_literal_except_its_own_id_and_the_token_program
     all.sort();
     assert_eq!(
         all,
-        vec!["Hg892PCuS1yice7tzcaEt3S3sYw4AApNjDJnk849SZMk".to_string(), "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA".to_string()],
+        vec![
+            "Hg892PCuS1yice7tzcaEt3S3sYw4AApNjDJnk849SZMk".to_string(), // this program
+            "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA".to_string(),  // SPL Token program
+            "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ".to_string(),  // Pyth receiver: owner of price accounts, never a signer
+        ],
         "a new public-key literal appeared in the program: if it is a privileged key, that breaks the no-admin promise"
     );
 }

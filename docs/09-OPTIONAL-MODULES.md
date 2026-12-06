@@ -17,6 +17,9 @@
 
 ## D. Pyth cross-check (Xorr-style)
 - Before any stock-perp entry while closed, compare Phoenix mark with Pyth `Equity.US.<TICKER>/USD` (read from its Solana price account); refuse if drift > N bps. Complements weekend mode.
+- Built (section 9): owner-set `PythConfig` (feed per market, `max_drift_bps`, `max_age_secs`, `max_conf_bps`), `set_pyth` / `apply_pyth` (stricter now, looser after the loosen delay), `Limits.pyth_on` so the check cannot be skipped by omitting accounts. Refusals 6016 (drift) and 6017 (anything unusable, fail closed). Verified on the real mainnet NVDA account bytes.
+- Finding: the Solana price account for `Equity.US.NVDA/USD` (`2w1Tg1X…`, shard 0 push oracle) was last published 2026-08-26. Pyth Solana is pull-based, so an agent/keeper must post a fresh `PriceUpdateV2` (Hermes update through the receiver program) before the order. The guard only accepts receiver-owned, fully verified accounts, so it trusts Pyth's own verification, not the caller. During a closed session the newest publish is the last close, so `max_age_secs` should cover a long weekend (the tests use 3 days).
+- Not built: posting the Hermes update (needs the Wormhole/receiver instruction chain). The guard side is complete and tested with planted accounts; the posting side is client work to do and test on the fork.
 
 ## E. Explaining sample agent
 - Demo agent (momentum or LLM) that sends orders through the guard and writes a plain-language reason for each order and each refusal; shown in the app next to the event log.

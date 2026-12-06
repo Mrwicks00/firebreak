@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { decodeBase58, encodeBase58, fromHex, toHex } from "../lib/base58.ts";
 import { decodeEvent, eventsFromLogs } from "../lib/events.ts";
 import {
-  initLimitsData, registerCallerData, escapeEnableData, escapeDepositData, escapeWithdrawData, homeQueueData, triggerCooloffData,
+  initLimitsData, registerCallerData, escapeEnableData, escapeDepositData, escapeWithdrawData, homeQueueData, triggerCooloffData, setPythData,
   IX, Side, SelfTrade, followData, guardPdas, limitOrderData, marketOrderData, registerOperatorData,
 } from "../lib/ix.ts";
 
@@ -113,4 +113,9 @@ test("escape instruction data matches the Rust encoding", () => {
   assert.equal(toHex(escapeWithdrawData(5_000_000n, 2, 3)), g.ix.escape_withdraw);
   assert.equal(toHex(homeQueueData(k(6))), g.ix.escape_home_queue);
   assert.equal(toHex(triggerCooloffData(2, 3)), g.ix.trigger_cooloff);
+  const hex = (n: number) => Buffer.from(new Uint8Array(32).fill(n)).toString("hex");
+  assert.equal(
+    toHex(setPythData({ maxDriftBps: 300, maxAgeSecs: 259_200, maxConfBps: 100, feeds: [{ assetId: 39n, feedIdHex: hex(8) }, { assetId: 1n, feedIdHex: hex(9) }] })),
+    g.ix.set_pyth,
+  );
 });

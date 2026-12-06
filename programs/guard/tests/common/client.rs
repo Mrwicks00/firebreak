@@ -516,3 +516,23 @@ pub fn grant_flight_permission(ctx: &mut SdkLocalnetContext) {
         .unwrap();
     ctx.send_instructions(vec![set.into()], "payer", "flight-permission-set");
 }
+
+// ---------- Pyth cross-check (docs/09 D) ----------
+
+pub fn pyth_pda(trader: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[guard::seeds::PYTH, trader.as_ref()], &guard_id()).0
+}
+pub fn set_pyth_ix(owner: &Pubkey, trader: &Pubkey, rules: guard::state::PythRules) -> Instruction {
+    ixn(
+        vec![
+            AccountMeta::new(*owner, true),
+            AccountMeta::new(limits_pda(trader), false),
+            AccountMeta::new(pyth_pda(trader), false),
+            AccountMeta::new_readonly(Pubkey::default(), false),
+        ],
+        data(ix::SET_PYTH, &ix::set_pyth::Params { rules }),
+    )
+}
+pub fn apply_pyth_ix(trader: &Pubkey) -> Instruction {
+    ixn(vec![AccountMeta::new(limits_pda(trader), false), AccountMeta::new(pyth_pda(trader), false)], vec![ix::APPLY_PYTH])
+}

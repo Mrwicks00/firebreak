@@ -61,7 +61,7 @@
 
 ## 9. Optional modules
 - [x] Cool-off mode: `trigger_cooloff` (verified triggers only) + check 8 (6010); owner bypass closed for exit-authority accounts (tested with a control).
-- [ ] Pyth cross-check for closed-session stock entries.
+- [x] Pyth cross-check for closed-session stock entries: `set_pyth`/`apply_pyth`, `Limits.pyth_on`, 6016/6017, verified on the real mainnet NVDA account (posting a fresh Hermes update is client work, not built).
 - [ ] World event-risk mode (read World markets; tighten leverage before events).
 - [ ] Venue adapter trait (Velocity next).
 

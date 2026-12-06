@@ -1,6 +1,7 @@
 //! One instruction per file. Wire format: 1-byte tag, then borsh params.
 
 pub mod apply_pending;
+pub mod apply_pyth;
 pub mod cancel_pending;
 pub mod escape_deposit;
 pub mod escape_enable;
@@ -20,6 +21,7 @@ pub mod register_caller;
 pub mod register_operator;
 pub mod remove_caller;
 pub mod revoke;
+pub mod set_pyth;
 pub mod snapshot_equity;
 pub mod tighten_limits;
 pub mod trigger_cooloff;
@@ -51,6 +53,8 @@ pub const ESCAPE_HOME_QUEUE: u8 = 21;
 pub const ESCAPE_HOME_APPLY: u8 = 22;
 pub const ESCAPE_HOME_CANCEL: u8 = 23;
 pub const TRIGGER_COOLOFF: u8 = 24;
+pub const SET_PYTH: u8 = 25;
+pub const APPLY_PYTH: u8 = 26;
 
 use borsh::BorshDeserialize;
 use pinocchio::msg;

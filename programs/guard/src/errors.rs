@@ -21,6 +21,8 @@ pub enum GuardError {
     MarkPriceStale = 6013,
     LoosenDelayTooShort = 6014,
     CoolOffNotWarranted = 6015,
+    PythDrift = 6016,
+    PythUnavailable = 6017,
     CopyMaxLossHit = 7001,
     CopyLinkInactive = 7002,
     CopyBuilderMissing = 7003,
@@ -31,7 +33,7 @@ pub enum GuardError {
 }
 
 impl GuardError {
-    pub const ALL: [GuardError; 22] = [
+    pub const ALL: [GuardError; 24] = [
         Self::OverSizeCap,
         Self::CallerNotAllowed,
         Self::Paused,
@@ -47,6 +49,8 @@ impl GuardError {
         Self::MarkPriceStale,
         Self::LoosenDelayTooShort,
         Self::CoolOffNotWarranted,
+        Self::PythDrift,
+        Self::PythUnavailable,
         Self::CopyMaxLossHit,
         Self::CopyLinkInactive,
         Self::CopyBuilderMissing,
@@ -77,6 +81,8 @@ impl GuardError {
             Self::MarkPriceStale => "MarkPriceStale",
             Self::LoosenDelayTooShort => "LoosenDelayTooShort",
             Self::CoolOffNotWarranted => "CoolOffNotWarranted",
+            Self::PythDrift => "PythDrift",
+            Self::PythUnavailable => "PythUnavailable",
             Self::CopyMaxLossHit => "CopyMaxLossHit",
             Self::CopyLinkInactive => "CopyLinkInactive",
             Self::CopyBuilderMissing => "CopyBuilderMissing",
