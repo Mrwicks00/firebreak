@@ -21,6 +21,50 @@ export interface AccountPorts {
   sync(): Promise<void>;
   /** Discover cards: tracked leaders ranked from indexed data. */
   leaders(): Promise<LeaderCard[]>;
+  /** Wallet transactions (unsigned builders + relay). Absent = those routes answer 404. */
+  tx?: TxPorts;
+}
+
+export interface WalletStatus {
+  wallet: string; trader: string; registered: boolean; collateralUsd: number | null;
+  guard: boolean; engineAllowed: boolean; solLamports: number;
+}
+export type BuildRequest =
+  | { action: "register"; wallet: string }
+  | { action: "deposit"; wallet: string; amountUsd: number }
+  | { action: "follow"; wallet: string; leaderTrader: string; leaderOperator?: string; sizeRatioBps: number; maxLossUsd: number; markets: string[]; weekendReduced: boolean };
+export interface TxPorts {
+  status(wallet: string): Promise<WalletStatus>;
+  faucet(wallet: string): Promise<void>;
+  activate(wallet: string): Promise<void>;
+  build(req: BuildRequest): Promise<{ label: string; tx: string }[]>;
+  send(signedTxBase64: string): Promise<{ signature: string }>;
+}
+
+const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const SYMBOL = /^[A-Za-z0-9]{1,12}$/;
+
+/** Strict shape check of an untrusted build request; throws ApiError(400). */
+export function parseBuildRequest(raw: unknown): BuildRequest {
+  const r = raw as Record<string, unknown>;
+  const bad = (m: string) => new ApiError(400, m);
+  if (!r || typeof r !== "object") throw bad("body must be an object");
+  if (typeof r.wallet !== "string" || !BASE58.test(r.wallet)) throw bad("wallet must be a base58 address");
+  const wallet = r.wallet;
+  if (r.action === "register") return { action: "register", wallet };
+  if (r.action === "deposit") {
+    if (typeof r.amountUsd !== "number" || !(r.amountUsd > 0) || r.amountUsd > 100_000) throw bad("amountUsd must be between 0 and 100,000");
+    return { action: "deposit", wallet, amountUsd: r.amountUsd };
+  }
+  if (r.action === "follow") {
+    if (typeof r.leaderTrader !== "string" || !BASE58.test(r.leaderTrader)) throw bad("leaderTrader must be a base58 address");
+    if (r.leaderOperator !== undefined && r.leaderOperator !== "" && (typeof r.leaderOperator !== "string" || !BASE58.test(r.leaderOperator))) throw bad("leaderOperator must be a base58 address");
+    if (typeof r.sizeRatioBps !== "number" || !Number.isInteger(r.sizeRatioBps) || r.sizeRatioBps < 100 || r.sizeRatioBps > 20_000) throw bad("sizeRatioBps must be 100-20000");
+    if (typeof r.maxLossUsd !== "number" || !(r.maxLossUsd >= 1) || r.maxLossUsd > 100_000) throw bad("maxLossUsd must be 1-100,000");
+    if (!Array.isArray(r.markets) || r.markets.length === 0 || r.markets.length > 16 || !r.markets.every((x) => typeof x === "string" && SYMBOL.test(x))) throw bad("markets must be 1-16 symbols");
+    return { action: "follow", wallet, leaderTrader: r.leaderTrader, leaderOperator: (r.leaderOperator as string) || undefined, sizeRatioBps: r.sizeRatioBps, maxLossUsd: r.maxLossUsd, markets: r.markets as string[], weekendReduced: r.weekendReduced === true };
+  }
+  throw bad("unknown action");
 }
 
 async function readBody(req: import("node:http").IncomingMessage, limit = 16_384): Promise<string> {
@@ -76,7 +120,28 @@ export function createAccountServer(ports: AccountPorts, store: Store, o: { orig
         const body = JSON.parse(await readBody(req)) as ClaimRequest;
         return send(200, claimLeader(store, body, Math.floor(Date.now() / 1000)));
       }
+      if (req.method === "POST" && path.startsWith("/api/tx/") || req.method === "POST" && path.startsWith("/api/fork/")) {
+        const tx = ports.tx;
+        if (!tx) return send(404, { error: "not found" });
+        const body = JSON.parse(await readBody(req, 8_192)) as Record<string, unknown>;
+        if (path === "/api/tx/build") return send(200, { transactions: await tx.build(parseBuildRequest(body)) });
+        if (path === "/api/tx/send") {
+          if (typeof body.tx !== "string" || body.tx.length > 4_000 || !B64.test(body.tx)) throw new ApiError(400, "tx must be a base64 transaction");
+          return send(200, await tx.send(body.tx));
+        }
+        if (path === "/api/fork/faucet" || path === "/api/fork/activate") {
+          if (typeof body.wallet !== "string" || !BASE58.test(body.wallet)) throw new ApiError(400, "wallet must be a base58 address");
+          await (path === "/api/fork/faucet" ? tx.faucet(body.wallet) : tx.activate(body.wallet));
+          return send(200, { ok: true });
+        }
+        return send(404, { error: "not found" });
+      }
       if (req.method !== "GET") return send(405, { error: "read-only" });
+      const w = /^\/api\/wallet\/([^/]+)$/.exec(path);
+      if (w && ports.tx) {
+        if (!BASE58.test(w[1])) return send(400, { error: "not a wallet address" });
+        return send(200, await ports.tx.status(w[1]));
+      }
       if (path === "/api/leaders") return send(200, await ports.leaders());
       if (path === "/api/accounts") return send(200, await ports.traders());
       const m = /^\/api\/account\/([^/]+)$/.exec(path);

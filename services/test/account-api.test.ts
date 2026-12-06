@@ -89,3 +89,62 @@ test("GET /api/leaders serves the cards; claim rejects junk and bad signatures",
     assert.equal((await post("x".repeat(20_000))).status, 413);
   });
 });
+
+// ---- wallet transaction routes ----
+import { parseBuildRequest, type TxPorts } from "../account/api.ts";
+const W = limits.owner; // any valid base58 address
+const L = limits.traderAccount;
+
+function txPorts(over: Partial<TxPorts> = {}): TxPorts {
+  return {
+    status: async (wallet) => ({ wallet, trader: L, registered: true, collateralUsd: 5, guard: false, engineAllowed: false, solLamports: 1 }),
+    faucet: async () => {}, activate: async () => {},
+    build: async () => [{ label: "x", tx: "AAAA" }],
+    send: async () => ({ signature: "sig" }),
+    ...over,
+  };
+}
+
+test("build requests: shape is checked, junk is a 400 before anything is built", () => {
+  const ok = { action: "follow", wallet: W, leaderTrader: L, sizeRatioBps: 5000, maxLossUsd: 50, markets: ["SOL"], weekendReduced: true };
+  assert.equal(parseBuildRequest(ok).action, "follow");
+  for (const bad of [
+    null, "x", { action: "nope", wallet: W }, { action: "register", wallet: "not base58!" }, { action: "register" },
+    { action: "deposit", wallet: W, amountUsd: -1 }, { action: "deposit", wallet: W, amountUsd: 1e9 }, { action: "deposit", wallet: W, amountUsd: "5" },
+    { ...ok, sizeRatioBps: 5 }, { ...ok, sizeRatioBps: 1.5 }, { ...ok, maxLossUsd: 0 }, { ...ok, markets: [] }, { ...ok, markets: ["../etc"] },
+    { ...ok, markets: Array(17).fill("SOL") }, { ...ok, leaderTrader: "short" }, { ...ok, leaderOperator: "bad op" },
+  ]) assert.throws(() => parseBuildRequest(bad), /./, JSON.stringify(bad));
+});
+
+test("tx routes are absent without wallet support, and strict with it", async () => {
+  await withServer(ports(), async (base) => {
+    assert.equal((await fetch(`${base}/api/wallet/${W}`)).status, 404);
+    assert.equal((await fetch(`${base}/api/tx/build`, { method: "POST", body: "{}" })).status, 404);
+  });
+  const calls: string[] = [];
+  await withServer(ports({ tx: txPorts({ send: async (t) => { calls.push(t); return { signature: "sig" }; } }) }), async (base) => {
+    const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
+    assert.equal((await fetch(`${base}/api/wallet/${W}`)).status, 200);
+    assert.equal((await fetch(`${base}/api/wallet/bad!`)).status, 400);
+    assert.equal((await post("/api/tx/build", { action: "register", wallet: W })).status, 200);
+    assert.equal((await post("/api/tx/build", { action: "deposit", wallet: W, amountUsd: -3 })).status, 400);
+    assert.equal((await post("/api/tx/send", { tx: "not base64!!" })).status, 400);
+    assert.equal((await post("/api/tx/send", { tx: "A".repeat(5_000) })).status, 400);
+    assert.equal((await post("/api/tx/send", {})).status, 400);
+    assert.equal(calls.length, 0, "nothing invalid reached the relay");
+    assert.equal((await post("/api/tx/send", { tx: "AAAA" })).status, 200);
+    assert.deepEqual(calls, ["AAAA"]);
+    assert.equal((await post("/api/fork/faucet", { wallet: "x" })).status, 400);
+    assert.equal((await post("/api/fork/faucet", { wallet: W })).status, 200);
+    assert.equal((await post("/api/tx/nope", {})).status, 404);
+  });
+});
+
+test("a refused transaction comes back as a readable 422, not a crash", async () => {
+  const { ApiError } = await import("../leaderboard/api.ts");
+  await withServer(ports({ tx: txPorts({ send: async () => { throw new ApiError(422, "LossBudgetHit (6008): The account already lost its loss budget"); } }) }), async (base) => {
+    const r = await fetch(`${base}/api/tx/send`, { method: "POST", body: JSON.stringify({ tx: "AAAA" }) });
+    assert.equal(r.status, 422);
+    assert.match((await r.json()).error, /6008/);
+  });
+});

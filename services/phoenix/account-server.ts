@@ -8,6 +8,7 @@ import { createPhoenixClient } from "@ellipsis-labs/rise";
 import { API_URL, FORK_RPC, GUARD_PROGRAM_ID, airdrop, rpc, signer } from "./fork.ts";
 import { allMarkets, market, marketAccounts, pdas } from "./guardfork.ts";
 import { ForkCoolOffPorts, OnChainFillSource, PhoenixMarkets } from "./adapters.ts";
+import { forkTxPorts } from "./tx-api.ts";
 import { buildLeaderCards } from "../leaderboard/view.ts";
 import { createAccountServer, type AccountPorts } from "../account/api.ts";
 import { decodeExit } from "../lib/exit.ts";
@@ -82,7 +83,9 @@ const marketMeta = new Map(listed.map((m) => {
   return [m.assetId, { symbol: m.symbol, name: md.name, assetClass: md.assetClass ?? null, logo: md.logoUri ?? null }] as const;
 }));
 
+const engineKey = (await signer("engine")).address; // public key only: the copy engine's fee payer on the fork
 const ports: AccountPorts = {
+  tx: forkTxPorts({ engineKey, logAuthority: mk.logAuthority }),
   async leaders() {
     return buildLeaderCards(store, marketMeta, Math.floor(Date.now() / 1000));
   },
