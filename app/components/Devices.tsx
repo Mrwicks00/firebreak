@@ -27,8 +27,8 @@ export function Tablet() {
           </div>
           <motion.div className="glass absolute bottom-5 left-5 right-5 rounded-xl p-4 sm:bottom-8 sm:left-8 sm:right-auto sm:w-[58%]" initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.8, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}>
             <div className="mb-2 flex items-center gap-2"><Tag tone="danger">Refused</Tag><span className="text-[11px] text-white/60">just now</span></div>
-            <p className="text-[15px] font-medium leading-snug">Blocked: outside your ±1% price band</p>
-            <p className="mt-1 text-[12px] text-white/60">Agent asked for SOL at +4.1% from the mark. The order reverted and a refusal event was written on-chain.</p>
+            <p className="text-[15px] font-medium leading-snug">Example: blocked, outside your price band</p>
+            <p className="mt-1 text-[12px] text-white/60">An agent asks for SOL far from the mark. The order reverted and a refusal event was written on-chain.</p>
           </motion.div>
         </div>
       </div>
@@ -45,7 +45,7 @@ export function Phone() {
         <div className="absolute left-1/2 top-2.5 h-5 w-20 -translate-x-1/2 rounded-full bg-black ring-1 ring-white/10" />
         <div className="flex items-center justify-between text-[11px]"><span className="font-semibold">Firebreak</span><span className="rounded-md bg-[var(--color-mint)] px-2 py-1 font-semibold text-[var(--color-ink)]">Follow</span></div>
         <h4 className="mt-5 text-[26px] font-medium leading-none text-mint-grad">Max loss</h4>
-        <p className="mt-2 text-[11px] leading-snug text-white/65">The most you can lose following Kestrel. The program stops copying when you hit it.</p>
+        <p className="mt-2 text-[11px] leading-snug text-white/65">The most you can lose following a leader. The program stops copying when you hit it.</p>
         <div className="mt-5 text-[34px] font-semibold tabular-nums">${loss}</div>
         <input aria-label="Max loss in dollars" type="range" min={10} max={500} step={5} value={loss} onChange={(e) => setLoss(+e.target.value)} className="fb-range mt-3" style={{ ["--fill" as string]: `${fill}%` }} />
         <div className="mt-4 flex flex-wrap gap-1.5">

@@ -1,13 +1,8 @@
 import Link from "next/link";
-import { Button, Card, Count, Reveal, Sparkline, Tag } from "@/components/ui";
+import { Button, Card, Count, Reveal, Tag } from "@/components/ui";
 import Pipeline from "@/components/Pipeline";
 import { Phone, Tablet, TintedPhoto } from "@/components/Devices";
 import { MARKETS } from "@/lib/demo";
-
-const curves: Record<string, number[]> = {
-  BTC: [3, 5, 4, 7, 6, 9, 8, 11], SOL: [4, 3, 6, 5, 8, 7, 10, 9], NVDA: [2, 4, 5, 5, 7, 8, 8, 10],
-  XAU: [5, 5, 6, 6, 7, 7, 8, 8], TSLA: [6, 4, 7, 5, 8, 6, 9, 10], ETH: [3, 4, 3, 6, 5, 8, 9, 8],
-};
 
 export default function Home() {
   return (
@@ -51,8 +46,7 @@ export default function Home() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={m.logo} alt={`${m.name} logo`} width={30} height={30} className="h-[30px] w-[30px]" />
                 </div>
-                <div className="h-8"><Sparkline data={curves[m.sym]} w={120} h={32} /></div>
-                <div className="mt-3 text-[14px]">{m.name}</div>
+                <div className="text-[14px]">{m.name}</div>
                 <div className="mt-0.5 text-[11px] text-white/45">{m.kind} perp</div>
                 <span className="absolute right-4 top-4 text-[10px] text-white/30">0{i + 1}</span>
               </div>
@@ -113,7 +107,7 @@ export default function Home() {
             </div>
           </div>
         </Reveal>
-        <p className="mt-10 text-center text-[12px] text-white/35">Firebreak is hackathon software running on a local mainnet fork. Demo data shown. Photos from Pexels (free licence).</p>
+        <p className="mt-10 text-center text-[12px] text-white/35">Firebreak is hackathon software running on a local mainnet fork. The order examples on this page are illustrations of the checks, not live orders; the Discover and My account pages show real fork data. Photos from Pexels (free licence).</p>
       </section>
     </>
   );

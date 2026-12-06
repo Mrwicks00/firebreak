@@ -72,7 +72,7 @@
 - [x] `/account` live: read-only account API + page on real Limits/Hawkeye/guard events (no mock data), checked on the fork for normal, cool-off and queued-loosening states.
 - [x] `/discover` live: leader cards from real copy links, claims, fills and sampled equity; no mock leaders; blank where data does not exist yet (return on the fork).
 - [x] Wallet: Wallet Standard connect, wallet-signed follow / stop all / queued resume / revoke through unsigned-tx builders + relay; proven on the fork with a fresh-key script and the real UI + a mock wallet (not Phantom/Solflare themselves).
-- [ ] Not built: dedicated leader profile page, operator console, agent page; testing with the real Phantom/Solflare extensions; the Product page still uses labelled sample data; escape-hatch "On" card not yet checked against a real account.
+- [ ] Not built: dedicated leader profile page, operator console, agent page; testing with the real Phantom/Solflare extensions; the escape-hatch "On" card not yet checked against a real account.
 
 ## 11. Proof and ship
 - [ ] `scripts/verify/run.sh` (local mainnet clone, no keys/money).

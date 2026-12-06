@@ -22,7 +22,7 @@ No mock data on this page. A read-only service (`services/phoenix/account-server
 - Pending loosening shows live -> queued value and a countdown on the CHAIN clock (the fork's clock is slot-driven, not the browser's).
 - Without the service the page says so and shows how to start it. Stop / Revoke / escape opt-in need a wallet to sign: they are disabled in effect (the dialog says so) until the wallet adapter is built.
 - Verified against real fork data: normal account (loss, counters, feed with the follow event and fee), cool-off started by the watcher (banner + countdown), queued 10x -> 12x loosening (3 d countdown). Not verified against a real account: the escape-hatch "On" card (the `Exit` decoder follows `state.rs`, unit-tested, but not yet checked against bytes the program wrote).
-- The Product page still uses labelled sample data.
+- The Product page is static: no invented numbers, and the pipeline and refusal examples are labelled as illustrations.
 
 ### Wallet: connect, follow, stop, revoke
 - **Connection:** Wallet Standard (`app/lib/wallet.tsx`), so Phantom, Solflare and any standard wallet appear on their own; nothing else is bundled. Quiet reconnect to the last wallet; follows an account switch inside the wallet.

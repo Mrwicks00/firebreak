@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { CHECKS } from "@/lib/demo";
 
-// Plays an order through the guard's checks. Two scripted runs alternate: one passes all 8, one is refused at the price band.
+// An illustration (not live orders): plays an order through the guard's checks. Two scripted runs alternate: one passes all 8, one is refused at the price band.
 const RUNS = [
   { label: "Agent: buy 0.02 BTC", stopAt: -1, verdict: "Allowed · event emitted" },
   { label: "Agent: buy SOL 4% off the mark", stopAt: 3, verdict: "Refused 6006 · order reverted" },
