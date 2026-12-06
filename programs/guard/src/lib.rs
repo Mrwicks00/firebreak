@@ -59,6 +59,7 @@ pub fn process_instruction(
         ix::PAUSE => ix::pause::process(accounts, data),
         ix::UNPAUSE => ix::unpause::process(accounts, data),
         ix::REVOKE => ix::revoke::process(accounts, data),
+        ix::SET_EVENT_RISK => ix::set_event_risk::process(accounts, data),
         ix::SET_PYTH => ix::set_pyth::process(accounts, data),
         ix::APPLY_PYTH => ix::apply_pyth::process(accounts, data),
         ix::TRIGGER_COOLOFF => ix::trigger_cooloff::process(accounts, data),

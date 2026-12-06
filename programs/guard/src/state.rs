@@ -22,6 +22,8 @@ pub const ROLE_OPERATOR: u8 = 1;
 pub const ROLE_COPY_ENGINE: u8 = 2;
 /// Escape keeper: may only cancel, reduce-only close, and `escape_withdraw` (never open risk).
 pub const ROLE_KEEPER: u8 = 3;
+/// Event signaler: may only start an event-risk window (tightens leverage for a bounded time).
+pub const ROLE_EVENT: u8 = 4;
 /// Floor for the home-wallet change delay, fixed at enable time.
 pub const MIN_HOME_DELAY_SECS: u32 = 24 * 3600;
 
@@ -65,6 +67,11 @@ pub struct Limits {
     pub total_refused: u64,
     /// The Pyth cross-check is switched on (set and cleared only by `set_pyth` / `apply_pyth`).
     pub pyth_on: u8,
+    /// Event-risk leverage cap while `event_until_ts` is in the future; 0 = module off (a rule).
+    pub event_max_leverage_x100: u16,
+    /// Longest window one event signal may open (a rule).
+    pub event_window_cap_secs: u32,
+    pub event_until_ts: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
@@ -165,7 +172,7 @@ impl PythConfig {
 
 impl Limits {
     pub const LEN: usize = 1 + 32 + 32 + 8 * 16 * 2 + 8 + 8 + 2 + 2 + 8 + 4 + 8 + 8 + 1 + 2 + 4 + 8
-        + (1 + 64 + 8) + 4 + 1 + 8 + 8 + 1;
+        + (1 + 64 + 8) + 4 + 1 + 8 + 8 + 1 + 2 + 4 + 8;
 }
 impl Caller {
     pub const LEN: usize = 32 + 1 + 8 + 8;

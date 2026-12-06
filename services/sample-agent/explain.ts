@@ -18,6 +18,7 @@ const NEXT_STEP: Record<number, string> = {
   6012: "Pass the guard account that belongs to this trader account.",
   6013: "Try again when the market price is fresh; the oracle was stale.",
   6014: "The owner raises the loosen delay to at least 72 hours first, then follows.",
+  6018: "Nothing to do: the owner has not enabled event-risk mode (set an event leverage cap first).",
   6016: "Wait for the market to reopen, or for Phoenix and Pyth prices to converge; do not force the entry.",
   6017: "Post a fresh Pyth price update for this market in the same transaction, then retry.",
   6015: "Nothing to do: the cool-off starts only after a verified loss-budget breach or when the account is liquidatable.",
@@ -105,6 +106,8 @@ export function explainEvent(ev: GuardEvent, marketNames: Record<string, string>
       return `Loss window reset at equity ${ev.equity}.`;
     case "OperatorRegistered":
       return `An operator registered with a ${ev.feeBps / 100}% fee.`;
+    case "EventRiskSet":
+      return `Event-risk window open until ${ev.untilTs}: leverage is capped lower until then.`;
     case "CoolOffStarted":
       return `Cool-off started (${ev.reason === 0 ? "loss budget breached" : "account liquidatable"}): no new risk until ${ev.untilTs}.`;
     case "EscapeEnabled":

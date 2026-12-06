@@ -21,6 +21,7 @@ pub mod register_caller;
 pub mod register_operator;
 pub mod remove_caller;
 pub mod revoke;
+pub mod set_event_risk;
 pub mod set_pyth;
 pub mod snapshot_equity;
 pub mod tighten_limits;
@@ -55,6 +56,7 @@ pub const ESCAPE_HOME_CANCEL: u8 = 23;
 pub const TRIGGER_COOLOFF: u8 = 24;
 pub const SET_PYTH: u8 = 25;
 pub const APPLY_PYTH: u8 = 26;
+pub const SET_EVENT_RISK: u8 = 27;
 
 use borsh::BorshDeserialize;
 use pinocchio::msg;

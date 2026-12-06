@@ -117,7 +117,8 @@ pub fn run_guarded(
     let (asset_id, tick_size) = ctx.market_info()?;
     let auth = authorize_or_refuse(ctx, &limits, asset_id, now, false)?;
     let caller = auth.caller_key;
-    if auth.role == state::ROLE_KEEPER {
+    // keepers may only reduce risk / cancel; event signalers may only signal (neither may add risk)
+    if auth.role == state::ROLE_KEEPER || auth.role == state::ROLE_EVENT {
         return Err(refuse(&limits, &caller, asset_id, GuardError::CallerNotAllowed, now));
     }
     let refuse_with = |l: &Limits, e: GuardError| refuse(l, &caller, asset_id, e, now);
@@ -205,7 +206,7 @@ pub fn run_guarded(
 
     let after = ctx.view_margin()?;
     let position = ctx.view_asset(asset_id as u32)?;
-    if let Err(e) = checks::post_trade(&limits, position.position_value_quote_lots, after.effective_collateral_quote_lots, pre.session_closed) {
+    if let Err(e) = checks::post_trade(&limits, position.position_value_quote_lots, after.effective_collateral_quote_lots, pre.session_closed, now) {
         return Err(refuse_with(&limits, e));
     }
 

@@ -15,6 +15,8 @@ pub const WEEKEND_MAX_LEV: u8 = 9; // u16
 pub const COOLOFF: u8 = 10; // u32
 pub const LOOSEN_DELAY: u8 = 11; // u32
 pub const UNPAUSE: u8 = 12; // no value
+pub const EVENT_MAX_LEV: u8 = 13; // u16
+pub const EVENT_WINDOW: u8 = 14; // u32
 
 fn u64_at(v: &[u8; 64], o: usize) -> u64 {
     u64::from_le_bytes(v[o..o + 8].try_into().unwrap())
@@ -53,6 +55,8 @@ pub fn with_change(rules: &Rules, kind: u8, v: &[u8; 64]) -> Result<Rules, &'sta
         WEEKEND_MAX_LEV => r.weekend_max_leverage_x100 = u16_at(v),
         COOLOFF => r.cooloff_after_liq_secs = u32_at(v),
         LOOSEN_DELAY => r.loosen_delay_secs = u32_at(v),
+        EVENT_MAX_LEV => r.event_max_leverage_x100 = u16_at(v),
+        EVENT_WINDOW => r.event_window_cap_secs = u32_at(v),
         UNPAUSE => {}
         _ => return Err("unknown change kind"),
     }

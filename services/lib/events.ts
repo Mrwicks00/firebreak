@@ -18,6 +18,7 @@ export const EVENT_TAGS = {
   EscapeRefused: 13,
   HomeChange: 14,
   CoolOffStarted: 15,
+  EventRiskSet: 16,
 } as const;
 
 export type GuardEvent =
@@ -47,7 +48,8 @@ export type GuardEvent =
   /** kind: 0 queued, 1 applied, 2 cancelled */
   | { type: "HomeChange"; trader: string; kind: number; home: string; readyTs: bigint; ts: bigint }
   /** reason: 0 loss budget breached, 1 account liquidatable */
-  | { type: "CoolOffStarted"; trader: string; untilTs: bigint; reason: number; ts: bigint };
+  | { type: "CoolOffStarted"; trader: string; untilTs: bigint; reason: number; ts: bigint }
+  | { type: "EventRiskSet"; trader: string; signer: string; untilTs: bigint; ts: bigint };
 
 export function decodeEvent(data: Uint8Array): GuardEvent {
   const r = new Reader(data);
@@ -106,6 +108,9 @@ export function decodeEvent(data: Uint8Array): GuardEvent {
       break;
     case 14:
       ev = { type: "HomeChange", trader: key(), kind: r.u8(), home: key(), readyTs: r.i64(), ts: r.i64() };
+      break;
+    case 16:
+      ev = { type: "EventRiskSet", trader: key(), signer: key(), untilTs: r.i64(), ts: r.i64() };
       break;
     case 15:
       ev = { type: "CoolOffStarted", trader: key(), untilTs: r.i64(), reason: r.u8(), ts: r.i64() };

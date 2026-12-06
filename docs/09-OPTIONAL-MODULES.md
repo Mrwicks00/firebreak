@@ -4,6 +4,10 @@
 - Idea: World (world.xyz, Solana prediction market, a judge) prices big events (Fed decisions, elections, earnings). Before a high-stakes event, tighten agents'/followers' leverage automatically.
 - Mechanism: read World outcome markets on-chain (program `prediCtPZCttYMvm2W3PtxmMxLmT1dtN7riU6Cxh6tM`, Token-2022 YES/NO mints; prices from Manifest order books or split/merge) or via an off-chain reader that posts an `event_risk` flag to the guard Config through a keeper; guard applies `event_max_leverage` while the flag is on.
 - Caveat: World quotes are key-gated (Phantom only); read on-chain/Manifest data, don't depend on World's API.
+- Built (section 9): the guard side, via the off-chain-signaler route. Owner rules `event_max_leverage_x100` + `event_window_cap_secs`; `set_event_risk` (owner or ROLE_EVENT=4) opens a window clamped to the owner's cap, never shortened, self-expiring; the cap is `min`'d into the leverage check (so followers are covered too). Off-chain: `services/event/signaler.ts` turns readings (a probability + liquidity, or a scheduled event) into a window end, with lead/tail times and a thin-book filter.
+- Verified about World (read-only, mainnet): program `prediCtPZCttYMvm2W3PtxmMxLmT1dtN7riU6Cxh6tM` is live and executable, last tx on the day of checking, ~78k program accounts. It publishes **no on-chain Anchor IDL**, so its market/order-book account layout is unverified.
+- Not built: a World reader. Decoding its accounts (or its Manifest books) without the layout would be guessing, so no source is shipped that claims to read World. Readings can come from any source (a calendar file works today); a World source needs the layout from World's docs/SDK first.
+- Trust model: a ROLE_EVENT key can only lower the owner's leverage for at most the owner's window cap, so a compromised or wrong signaler costs the owner a bounded, temporary trading restriction and nothing else. It cannot trade (6002).
 
 ## B. Cool-off (tilt) mode
 - Problem: retail re-enters right after liquidation (one wallet: 28 liquidations, 7 re-entries within an hour — claimed).

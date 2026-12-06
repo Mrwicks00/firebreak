@@ -23,6 +23,7 @@ pub enum GuardError {
     CoolOffNotWarranted = 6015,
     PythDrift = 6016,
     PythUnavailable = 6017,
+    EventRiskOff = 6018,
     CopyMaxLossHit = 7001,
     CopyLinkInactive = 7002,
     CopyBuilderMissing = 7003,
@@ -33,7 +34,7 @@ pub enum GuardError {
 }
 
 impl GuardError {
-    pub const ALL: [GuardError; 24] = [
+    pub const ALL: [GuardError; 25] = [
         Self::OverSizeCap,
         Self::CallerNotAllowed,
         Self::Paused,
@@ -51,6 +52,7 @@ impl GuardError {
         Self::CoolOffNotWarranted,
         Self::PythDrift,
         Self::PythUnavailable,
+        Self::EventRiskOff,
         Self::CopyMaxLossHit,
         Self::CopyLinkInactive,
         Self::CopyBuilderMissing,
@@ -83,6 +85,7 @@ impl GuardError {
             Self::CoolOffNotWarranted => "CoolOffNotWarranted",
             Self::PythDrift => "PythDrift",
             Self::PythUnavailable => "PythUnavailable",
+            Self::EventRiskOff => "EventRiskOff",
             Self::CopyMaxLossHit => "CopyMaxLossHit",
             Self::CopyLinkInactive => "CopyLinkInactive",
             Self::CopyBuilderMissing => "CopyBuilderMissing",

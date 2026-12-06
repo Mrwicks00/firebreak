@@ -65,6 +65,7 @@ struct Operator { authority: Pubkey, builder_code: Pubkey, fee_bps: u16, name: [
 | `escape_deposit` (19) | owner | vault token account -> Phoenix deposit, signed by the exit PDA |
 | `escape_withdraw` (20) | owner or keeper (role 3) | Phoenix withdraw to the vault, forwarded to `home`'s token account in the same tx (8001 / 8002); keeper path also pauses |
 | `trigger_cooloff` (24) | anyone | start the cool-off when Hawkeye shows the account liquidatable or equity below the open loss window's budget (6015 otherwise); never shortens a running one |
+| `set_event_risk` (27) | owner or role-4 signaler | open/extend an event-risk window (clamped to the owner's cap, never shortened) |
 | `set_pyth` (25) / `apply_pyth` (26) | owner / anyone | configure the Pyth cross-check (stricter = at once, looser or off = after the loosen delay, 6011 early) |
 | `escape_home_queue` (21) / `escape_home_apply` (22) / `escape_home_cancel` (23) | owner / anyone (after delay, 8003) / owner | delayed home-wallet change |
 
@@ -114,6 +115,7 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 6015 | CoolOffNotWarranted (`trigger_cooloff` when the module is off or no verified trigger) |
 | 6016 | PythDrift (Phoenix mark differs from the Pyth price by more than `max_drift_bps` while the session is closed) |
 | 6017 | PythUnavailable (cross-check on but no usable Pyth price: missing accounts, wrong feed or owner, stale, low confidence) |
+| 6018 | EventRiskOff (event-risk signal sent while the owner has the module off) |
 | 7001 | CopyMaxLossHit |
 | 7002 | CopyLinkInactive |
 | 7003 | CopyBuilderMissing (link carries a leader fee but the order has no Flight builder accounts) |
@@ -175,3 +177,10 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 - Order path: after the mark read, if `pyth_on` and Phoenix has the session closed, the order must end with `[pyth_config PDA, pyth price account]` (stripped from `ctx.extra` before the copy link / builder accounts are parsed). A market with no feed in the config is exempt. Refusals: 6017 (anything unusable, fail closed), 6016 (usable price, too far from the mark). Reduce-only and cancels never need it.
 - Price account rules: owned by the Pyth receiver `rec5EKM…`, discriminator `22f123639d7ef4cd`, fully verified, feed id equal to the owner's configured id for that market, `publish_time` within `max_age_secs` and not >60 s in the future, confidence <= `max_conf_bps`, drift compared by cross-multiplication (exact). Phoenix mark in micro-USD = `ticks x tick_size x 10^base_lots_decimals` (checked against the SDK's `usdToTicks`).
 - Verified against the real mainnet `Equity.US.NVDA/USD` push account (fixture `tests/fixtures/pyth_nvda_us_push.bin`, 134 bytes, read-only copy). That account was last published 2026-08-26, so nobody keeps it fresh: callers must post a fresh update (Pyth pull model) before the order.
+
+### Section 9 implementation notes: event-risk mode (docs/09 A)
+- Owner rules (in `Rules`, so they follow tighten-now / loosen-later): `event_max_leverage_x100` (0 = module off) and `event_window_cap_secs` (60 s..7 d). Runtime field `Limits.event_until_ts`.
+- `set_event_risk` (tag 27) is callable by the owner or a **ROLE_EVENT (4)** caller. It sets `event_until_ts = max(current, min(requested, now + cap))`: it can only tighten, only for a bounded time, never shortens a running window, and expires by itself. 6018 when the module is off, 6002 for any other caller, invalid data for an end in the past.
+- While `now < event_until_ts` the leverage cap is `min(max_leverage, weekend cap if closed, event cap)`. The check is in `effective_max_leverage_x100`, so it also bounds copy followers. Reduce-only and cancels are unaffected.
+- ROLE_EVENT and ROLE_KEEPER can never add risk: the order path refuses both with 6002 (a test caught the event role missing from this check before it shipped).
+- Pending-change kinds 13 (event leverage cap) and 14 (event window cap) exist for loosening through the delay.

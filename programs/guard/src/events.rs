@@ -21,6 +21,7 @@ pub const TAG_ESCAPE_EXIT: u8 = 12;
 pub const TAG_ESCAPE_REFUSED: u8 = 13;
 pub const TAG_HOME_CHANGE: u8 = 14;
 pub const TAG_COOLOFF_STARTED: u8 = 15;
+pub const TAG_EVENT_RISK_SET: u8 = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct OrderAllowed {
@@ -148,6 +149,14 @@ pub struct CoolOffStarted {
     pub trader: Key,
     pub until_ts: i64,
     pub reason: u8,
+    pub ts: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct EventRiskSet {
+    pub trader: Key,
+    pub signer: Key,
+    pub until_ts: i64,
     pub ts: i64,
 }
 

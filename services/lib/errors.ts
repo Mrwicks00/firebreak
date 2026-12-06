@@ -34,6 +34,7 @@ export const GUARD_ERRORS: GuardErrorInfo[] = [
   E(6015, "CoolOffNotWarranted", "A cool-off can only start when the account breached its loss budget or is liquidatable."),
   E(6016, "PythDrift", "While the market is closed, the Phoenix price is too far from the Pyth reference price."),
   E(6017, "PythUnavailable", "The Pyth cross-check is on but no usable fresh Pyth price was supplied."),
+  E(6018, "EventRiskOff", "Event-risk mode is not switched on for this account, so there is nothing to signal."),
   E(7001, "CopyMaxLossHit", "This copy relationship reached its maximum loss; copying is stopped."),
   E(7002, "CopyLinkInactive", "There is no active copy link for this order."),
   E(7003, "CopyBuilderMissing", "The leader's fee accounts were missing, so the copy order was refused."),

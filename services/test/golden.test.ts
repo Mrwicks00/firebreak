@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { decodeBase58, encodeBase58, fromHex, toHex } from "../lib/base58.ts";
 import { decodeEvent, eventsFromLogs } from "../lib/events.ts";
 import {
-  initLimitsData, registerCallerData, escapeEnableData, escapeDepositData, escapeWithdrawData, homeQueueData, triggerCooloffData, setPythData,
+  initLimitsData, registerCallerData, escapeEnableData, escapeDepositData, escapeWithdrawData, homeQueueData, triggerCooloffData, setPythData, setEventRiskData,
   IX, Side, SelfTrade, followData, guardPdas, limitOrderData, marketOrderData, registerOperatorData,
 } from "../lib/ix.ts";
 
@@ -46,6 +46,7 @@ test("every event decodes to the values the Rust side encoded", () => {
   assert.deepEqual(d("escape_enabled"), { type: "EscapeEnabled", trader: k(1), owner: k(2), home: k(6), homeDelaySecs: 86_400, ts: 14n });
   assert.deepEqual(d("escape_exit"), { type: "EscapeExit", trader: k(1), signer: k(2), amount: 5_000_000n, homeToken: k(7), byKeeper: true, ts: 15n });
   assert.deepEqual(d("escape_refused"), { type: "EscapeRefused", trader: k(1), signer: k(2), code: 8002, ts: 16n });
+  assert.deepEqual(d("event_risk_set"), { type: "EventRiskSet", trader: k(1), signer: k(2), untilTs: 21n, ts: 22n });
   assert.deepEqual(d("cooloff_started"), { type: "CoolOffStarted", trader: k(1), untilTs: 19n, reason: 1, ts: 20n });
   assert.deepEqual(d("home_change"), { type: "HomeChange", trader: k(1), kind: 0, home: k(6), readyTs: 17n, ts: 18n });
 });
@@ -85,7 +86,7 @@ test("instruction encoders reproduce the Rust bytes exactly", () => {
     toHex(initLimitsData({
       markets: [[39n, 50n], [1n, 7n]], maxNotionalUsd: 1_000_000n, maxPositionNotionalUsd: 5_000_000n, priceBandBps: 500,
       maxLeverageX100: 1_000, dailyLossBudgetQuote: 123_456n, lossWindowSecs: 86_400, weekendMode: 2,
-      weekendMaxLeverageX100: 200, cooloffAfterLiqSecs: 3_600, loosenDelaySecs: 86_400,
+      weekendMaxLeverageX100: 200, cooloffAfterLiqSecs: 3_600, loosenDelaySecs: 86_400, eventMaxLeverageX100: 300, eventWindowCapSecs: 7_200,
     })),
     g.ix.init_limits,
   );
@@ -113,6 +114,7 @@ test("escape instruction data matches the Rust encoding", () => {
   assert.equal(toHex(escapeWithdrawData(5_000_000n, 2, 3)), g.ix.escape_withdraw);
   assert.equal(toHex(homeQueueData(k(6))), g.ix.escape_home_queue);
   assert.equal(toHex(triggerCooloffData(2, 3)), g.ix.trigger_cooloff);
+  assert.equal(toHex(setEventRiskData(1_700_000_000n)), g.ix.set_event_risk);
   const hex = (n: number) => Buffer.from(new Uint8Array(32).fill(n)).toString("hex");
   assert.equal(
     toHex(setPythData({ maxDriftBps: 300, maxAgeSecs: 259_200, maxConfBps: 100, feeds: [{ assetId: 39n, feedIdHex: hex(8) }, { assetId: 1n, feedIdHex: hex(9) }] })),

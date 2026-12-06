@@ -107,12 +107,16 @@ pub fn pre_loss(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
 
 /// Leverage cap in force: the weekend cap replaces the normal one while mode 2 is active and
 /// the session is closed (never loosens it).
-pub fn effective_max_leverage_x100(l: &Limits, session_closed: bool) -> u16 {
+pub fn effective_max_leverage_x100(l: &Limits, session_closed: bool, now: i64) -> u16 {
+    let mut cap = l.max_leverage_x100;
     if session_closed && l.weekend_mode == WEEKEND_REDUCED {
-        l.max_leverage_x100.min(l.weekend_max_leverage_x100)
-    } else {
-        l.max_leverage_x100
+        cap = cap.min(l.weekend_max_leverage_x100);
     }
+    // an open event-risk window (docs/09 A) only ever lowers the cap
+    if l.event_max_leverage_x100 != 0 && now < l.event_until_ts {
+        cap = cap.min(l.event_max_leverage_x100);
+    }
+    cap
 }
 
 /// All pre-trade stages in spec order (the pipeline runs them separately, with reads between).
@@ -123,7 +127,7 @@ pub fn pre_trade(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
 }
 
 /// Checks 3 (position notional cap) and 5 (leverage), on the position after the order.
-pub fn post_trade(l: &Limits, position_value: i64, equity: i64, session_closed: bool) -> Result<(), GuardError> {
+pub fn post_trade(l: &Limits, position_value: i64, equity: i64, session_closed: bool, now: i64) -> Result<(), GuardError> {
     let pos = position_value.unsigned_abs();
     if pos > l.max_position_notional_usd {
         return Err(GuardError::OverNotional);
@@ -132,7 +136,7 @@ pub fn post_trade(l: &Limits, position_value: i64, equity: i64, session_closed: 
         return Ok(());
     }
     // leverage_x100 = pos * 100 / equity must be <= max_leverage_x100
-    if equity <= 0 || (pos as u128) * 100 > (equity as u128) * (effective_max_leverage_x100(l, session_closed) as u128) {
+    if equity <= 0 || (pos as u128) * 100 > (equity as u128) * (effective_max_leverage_x100(l, session_closed, now) as u128) {
         return Err(GuardError::OverLeverage);
     }
     Ok(())

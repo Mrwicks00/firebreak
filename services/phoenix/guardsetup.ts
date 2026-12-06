@@ -12,7 +12,7 @@ export const DEFAULT_RULES: Rules = {
   markets: [[0n, 2_000n], [39n, 100n]], // SOL up to 20 SOL/order, NVDA 0.1 share/order
   maxNotionalUsd: 500_000_000n, maxPositionNotionalUsd: 5_000_000_000n, // $500 / $5,000 in quote lots
   priceBandBps: 500, maxLeverageX100: 1_000, dailyLossBudgetQuote: 200_000_000n, lossWindowSecs: 86_400,
-  weekendMode: 1, weekendMaxLeverageX100: 200, cooloffAfterLiqSecs: 0, loosenDelaySecs: 86_400,
+  weekendMode: 1, weekendMaxLeverageX100: 200, cooloffAfterLiqSecs: 0, loosenDelaySecs: 86_400, eventMaxLeverageX100: 0, eventWindowCapSecs: 0,
 };
 
 export async function ensureLimits(client: any, owner: KeyPairSigner, trader: string, rules: Rules = DEFAULT_RULES) {

@@ -28,7 +28,14 @@ pub struct Rules {
     pub weekend_max_leverage_x100: u16,
     pub cooloff_after_liq_secs: u32,
     pub loosen_delay_secs: u32,
+    /// Leverage cap while an event window is open (docs/09 A); 0 = module off.
+    pub event_max_leverage_x100: u16,
+    /// Longest window a single signal may open.
+    pub event_window_cap_secs: u32,
 }
+
+pub const MIN_EVENT_WINDOW_SECS: u32 = 60;
+pub const MAX_EVENT_WINDOW_SECS: u32 = 7 * 86_400;
 
 impl Rules {
     /// Per-order lot cap for `asset_id`, or `None` when the market is not allowed.
@@ -73,6 +80,9 @@ impl Rules {
         if self.loosen_delay_secs < MIN_LOOSEN_DELAY_SECS {
             return Err("loosen delay too short");
         }
+        if self.event_max_leverage_x100 != 0 && !(MIN_EVENT_WINDOW_SECS..=MAX_EVENT_WINDOW_SECS).contains(&self.event_window_cap_secs) {
+            return Err("event window cap must be 60s..=7d when event risk is on");
+        }
         Ok(())
     }
 
@@ -99,7 +109,16 @@ impl Rules {
             && self.weekend_max_leverage_x100 <= old.weekend_max_leverage_x100
             && self.cooloff_after_liq_secs >= old.cooloff_after_liq_secs
             && self.loosen_delay_secs >= old.loosen_delay_secs
+            && event_tighter(self, old)
     }
+}
+
+/// Event-risk rules: off -> on is stricter; once on, a lower leverage cap and a longer window cap are stricter.
+fn event_tighter(new: &Rules, old: &Rules) -> bool {
+    old.event_max_leverage_x100 == 0
+        || (new.event_max_leverage_x100 != 0
+            && new.event_max_leverage_x100 <= old.event_max_leverage_x100
+            && new.event_window_cap_secs >= old.event_window_cap_secs)
 }
 
 /// Strictness of a weekend mode: off < reduced caps (2) < block (1).
@@ -126,6 +145,8 @@ impl Limits {
             weekend_max_leverage_x100: self.weekend_max_leverage_x100,
             cooloff_after_liq_secs: self.cooloff_after_liq_secs,
             loosen_delay_secs: self.loosen_delay_secs,
+            event_max_leverage_x100: self.event_max_leverage_x100,
+            event_window_cap_secs: self.event_window_cap_secs,
         }
     }
 
@@ -142,6 +163,8 @@ impl Limits {
         self.weekend_max_leverage_x100 = r.weekend_max_leverage_x100;
         self.cooloff_after_liq_secs = r.cooloff_after_liq_secs;
         self.loosen_delay_secs = r.loosen_delay_secs;
+        self.event_max_leverage_x100 = r.event_max_leverage_x100;
+        self.event_window_cap_secs = r.event_window_cap_secs;
     }
 
     /// Fresh limits from validated rules. The loss window starts unset.
@@ -170,6 +193,9 @@ impl Limits {
             total_allowed: 0,
             total_refused: 0,
             pyth_on: 0,
+            event_max_leverage_x100: 0,
+            event_window_cap_secs: 0,
+            event_until_ts: 0,
         };
         l.set_rules(rules);
         l

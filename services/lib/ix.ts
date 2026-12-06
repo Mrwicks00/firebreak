@@ -18,6 +18,8 @@ export const IX = {
   GUARDED_REDUCE_ONLY: 10,
   PAUSE: 11,
   UNPAUSE: 12,
+  EVENT_MAX_LEV: 13,
+  EVENT_WINDOW: 14,
   REVOKE: 13,
   SNAPSHOT_EQUITY: 14,
   FOLLOW: 15,
@@ -32,9 +34,10 @@ export const IX = {
   TRIGGER_COOLOFF: 24,
   SET_PYTH: 25,
   APPLY_PYTH: 26,
+  SET_EVENT_RISK: 27,
 } as const;
 
-export const ROLE = { Agent: 0, Operator: 1, CopyEngine: 2, Keeper: 3 } as const;
+export const ROLE = { Agent: 0, Operator: 1, CopyEngine: 2, Keeper: 3, Event: 4 } as const;
 
 export const Side = { Bid: 0, Ask: 1 } as const;
 export const SelfTrade = { Abort: 0, CancelProvide: 1, DecrementTake: 2 } as const;
@@ -168,6 +171,9 @@ export interface Rules {
   weekendMaxLeverageX100: number;
   cooloffAfterLiqSecs: number;
   loosenDelaySecs: number;
+  /** Leverage cap while an event window is open; 0 = event-risk module off. */
+  eventMaxLeverageX100: number;
+  eventWindowCapSecs: number;
 }
 
 export function rulesBytes(r: Rules, w = new Writer()): Writer {
@@ -178,7 +184,7 @@ export function rulesBytes(r: Rules, w = new Writer()): Writer {
   return w
     .u64(r.maxNotionalUsd).u64(r.maxPositionNotionalUsd).u16(r.priceBandBps).u16(r.maxLeverageX100)
     .u64(r.dailyLossBudgetQuote).u32(r.lossWindowSecs).u8(r.weekendMode).u16(r.weekendMaxLeverageX100)
-    .u32(r.cooloffAfterLiqSecs).u32(r.loosenDelaySecs);
+    .u32(r.cooloffAfterLiqSecs).u32(r.loosenDelaySecs).u16(r.eventMaxLeverageX100).u32(r.eventWindowCapSecs);
 }
 
 export const initLimitsData = (r: Rules): Uint8Array => rulesBytes(r, new Writer().u8(IX.INIT_LIMITS)).finish();
@@ -387,4 +393,9 @@ export function setPythData(r: PythRules): Uint8Array {
     w.u64(f ? f.assetId : 0n).bytes(f ? Uint8Array.from(Buffer.from(f.feedIdHex, "hex")) : new Uint8Array(32));
   }
   return w.finish();
+}
+
+/** Open or extend an event-risk window until `untilTs` (unix seconds; the program clamps it to the owner's cap). */
+export function setEventRiskData(untilTs: bigint): Uint8Array {
+  return new Writer().u8(IX.SET_EVENT_RISK).i64(untilTs).finish();
 }

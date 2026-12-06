@@ -35,6 +35,7 @@ fn render() -> String {
         ("escape_exit", events::encode(TAG_ESCAPE_EXIT, &EscapeExit { trader: k(1), signer: k(2), amount: 5_000_000, home_token: k(7), by_keeper: true, ts: 15 })),
         ("escape_refused", events::encode(TAG_ESCAPE_REFUSED, &EscapeRefused { trader: k(1), signer: k(2), code: 8002, ts: 16 })),
         ("home_change", events::encode(TAG_HOME_CHANGE, &HomeChange { trader: k(1), kind: 0, home: k(6), ready_ts: 17, ts: 18 })),
+        ("event_risk_set", events::encode(TAG_EVENT_RISK_SET, &EventRiskSet { trader: k(1), signer: k(2), until_ts: 21, ts: 22 })),
         ("cooloff_started", events::encode(TAG_COOLOFF_STARTED, &CoolOffStarted { trader: k(1), until_ts: 19, reason: 1, ts: 20 })),
     ];
     let market = guarded_market_order::Params {
@@ -73,7 +74,7 @@ fn render() -> String {
     let rules = guard::rules::Rules {
         allowed_markets: allowed, max_base_lots_per_order: caps, max_notional_usd: 1_000_000, max_position_notional_usd: 5_000_000,
         price_band_bps: 500, max_leverage_x100: 1_000, daily_loss_budget_quote: 123_456, loss_window_secs: 86_400,
-        weekend_mode: 2, weekend_max_leverage_x100: 200, cooloff_after_liq_secs: 3_600, loosen_delay_secs: 86_400,
+        weekend_mode: 2, weekend_max_leverage_x100: 200, cooloff_after_liq_secs: 3_600, loosen_delay_secs: 86_400, event_max_leverage_x100: 300, event_window_cap_secs: 7_200,
     };
     let init = guard::ix::init_limits::Params { rules };
     let regc = guard::ix::register_caller::Params { caller: k(6), role: 1, max_notional_usd: 999, expires_ts: -5 };
@@ -88,6 +89,7 @@ fn render() -> String {
         ("escape_deposit", market_tag(guard::ix::ESCAPE_DEPOSIT, &to_vec(&guard::ix::escape_deposit::Params { amount: 7, global_trader_index_count: 2, active_trader_buffer_count: 3 }).unwrap())),
         ("escape_withdraw", market_tag(guard::ix::ESCAPE_WITHDRAW, &to_vec(&guard::ix::escape_withdraw::Params { amount: 5_000_000, global_trader_index_count: 2, active_trader_buffer_count: 3 }).unwrap())),
         ("set_pyth", market_tag(guard::ix::SET_PYTH, &to_vec(&guard::ix::set_pyth::Params { rules: { let mut r = guard::state::PythRules { max_drift_bps: 300, max_age_secs: 259_200, max_conf_bps: 100, ..Default::default() }; r.feeds[0] = guard::state::PythFeed { asset_id: 39, feed_id: k(8) }; r.feeds[1] = guard::state::PythFeed { asset_id: 1, feed_id: k(9) }; r } }).unwrap())),
+        ("set_event_risk", market_tag(guard::ix::SET_EVENT_RISK, &to_vec(&guard::ix::set_event_risk::Params { until_ts: 1_700_000_000 }).unwrap())),
         ("trigger_cooloff", market_tag(guard::ix::TRIGGER_COOLOFF, &to_vec(&guard::ix::trigger_cooloff::Params { global_trader_index_count: 2, active_trader_buffer_count: 3 }).unwrap())),
         ("escape_home_queue", market_tag(guard::ix::ESCAPE_HOME_QUEUE, &to_vec(&guard::ix::escape_home_queue::Params { new_home: k(6) }).unwrap())),
     ];

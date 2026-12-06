@@ -61,6 +61,8 @@ pub fn rules(markets: &[(u64, u64)]) -> Rules {
         weekend_mode: WEEKEND_BLOCK,
         weekend_max_leverage_x100: 200,
         cooloff_after_liq_secs: 0,
+        event_max_leverage_x100: 0,
+        event_window_cap_secs: 0,
         loosen_delay_secs: DAY as u32,
     }
 }
@@ -535,4 +537,17 @@ pub fn set_pyth_ix(owner: &Pubkey, trader: &Pubkey, rules: guard::state::PythRul
 }
 pub fn apply_pyth_ix(trader: &Pubkey) -> Instruction {
     ixn(vec![AccountMeta::new(limits_pda(trader), false), AccountMeta::new(pyth_pda(trader), false)], vec![ix::APPLY_PYTH])
+}
+
+// ---------- event-risk mode (docs/09 A) ----------
+
+pub fn set_event_risk_ix(signer: &Pubkey, trader: &Pubkey, until_ts: i64) -> Instruction {
+    ixn(
+        vec![
+            AccountMeta::new_readonly(*signer, true),
+            AccountMeta::new(limits_pda(trader), false),
+            AccountMeta::new_readonly(caller_pda(trader, signer), false),
+        ],
+        data(ix::SET_EVENT_RISK, &ix::set_event_risk::Params { until_ts }),
+    )
 }
