@@ -12,7 +12,7 @@ import { buildRegisterTraderIx, createPhoenixClient, type Authority, type Trader
 import { API_URL, FORK_RPC, GUARD_PROGRAM_ID, address, airdrop, call, rpc } from "./fork.ts";
 import { allMarkets, computeBudget, guardCode, marketAccounts, midUsd, pdas, toKit, type MarketInfo } from "./guardfork.ts";
 import { readTrader } from "./adapters.ts";
-import { followInstruction, initLimitsData, registerCallerData, type Rules, type TxInstruction } from "../lib/ix.ts";
+import { IX, followInstruction, initLimitsData, registerCallerData, type Rules, type TxInstruction } from "../lib/ix.ts";
 import { GUARD_ERRORS } from "../lib/errors.ts";
 import { ApiError } from "../leaderboard/api.ts";
 import type { BuildRequest, TxPorts, WalletStatus } from "../account/api.ts";
@@ -153,6 +153,32 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
         });
         out.push({ label: "Start copying", tx: await unsigned(wallet, [computeBudget(1_400_000), toKit(fol)]) });
         return out;
+      }
+      if (req.action === "pause" || req.action === "resume" || req.action === "revoke") {
+        if (!(await exists(pdas.limits(trader)))) throw new ApiError(409, "this wallet has no guard to change");
+        const limits = pdas.limits(trader);
+        if (req.action === "revoke") {
+          // Closes the copy-engine registration this app made, pauses, clears any queued change; then Phoenix hands the
+          // account back to the wallet. (A caller account has no trader field, so others cannot be listed; they are inert
+          // once the guard is paused and no longer holds the Phoenix authority.)
+          const callers = (await exists(pdas.caller(trader, o.engineKey))) ? [pdas.caller(trader, o.engineKey)] : [];
+          const revoke: TxInstruction = {
+            programId: GUARD_PROGRAM_ID,
+            accounts: [{ pubkey: wallet, isSigner: true, isWritable: true }, { pubkey: limits, isSigner: false, isWritable: true }, ...callers.map((c) => ({ pubkey: c, isSigner: false, isWritable: true }))],
+            data: Uint8Array.of(IX.REVOKE),
+          };
+          const back = await client.ixs.buildDelegateTrader({ traderWallet: wallet, traderPdaIndex: 0, traderSubaccountIndex: 0, newPositionAuthority: address(wallet) });
+          return [
+            { label: "Pause the guard and close its callers", tx: await unsigned(wallet, [toKit(revoke)]) },
+            { label: "Take your Phoenix account back", tx: await unsigned(wallet, [back as never]) },
+          ];
+        }
+        const ix: TxInstruction = {
+          programId: GUARD_PROGRAM_ID,
+          accounts: [{ pubkey: wallet, isSigner: true, isWritable: false }, { pubkey: limits, isSigner: false, isWritable: true }],
+          data: Uint8Array.of(req.action === "pause" ? IX.PAUSE : IX.UNPAUSE),
+        };
+        return [{ label: req.action === "pause" ? "Stop all activity" : "Queue resuming (waits out your loosening delay)", tx: await unsigned(wallet, [toKit(ix)]) }];
       }
       throw new ApiError(400, "unknown action");
     },

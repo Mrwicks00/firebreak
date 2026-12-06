@@ -2,9 +2,11 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button, Card, Count, Portal, Reveal, Tag, ease } from "@/components/ui";
-import { API, clock, hms, short, useChainCountdown, usePoll, type AccountRef, type AccountView } from "@/lib/api";
+import Link from "next/link";
+import { API, clock, postJson, hms, short, useChainCountdown, usePoll, type AccountRef, type AccountView, type WalletStatus } from "@/lib/api";
+import { useWallet } from "@/lib/wallet";
 
-function Confirm({ open, title, body, action, onClose, onConfirm }: { open: boolean; title: string; body: string; action: string; onClose: () => void; onConfirm: () => void }) {
+function Confirm({ open, title, body, action, onClose, onConfirm, busy, error }: { open: boolean; title: string; body: string; action: string; onClose: () => void; onConfirm: () => void; busy?: boolean; error?: string | null }) {
   return (
     <Portal><AnimatePresence>
       {open && (
@@ -12,7 +14,8 @@ function Confirm({ open, title, body, action, onClose, onConfirm }: { open: bool
           <motion.div role="alertdialog" aria-label={title} className="glass w-full max-w-[420px] rounded-2xl bg-[#050b09] p-7" initial={{ opacity: 0, y: 20, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10 }} transition={{ duration: 0.35, ease }} onClick={(e) => e.stopPropagation()}>
             <h3 className="text-[22px] font-medium">{title}</h3>
             <p className="mt-3 text-[14px] leading-relaxed text-white/65">{body}</p>
-            <div className="mt-7 flex gap-3"><Button variant="ghost" onClick={onClose} className="flex-1">Cancel</Button><Button onClick={onConfirm} className="flex-1">{action}</Button></div>
+            {error && <p role="alert" className="mt-4 text-[13px] text-[#ff9b9b]">{error}</p>}
+            <div className="mt-7 flex gap-3"><Button variant="ghost" onClick={onClose} disabled={busy} className="flex-1">Cancel</Button><Button onClick={onConfirm} disabled={busy} className="flex-1">{busy ? "Check your wallet…" : action}</Button></div>
           </motion.div>
         </motion.div>
       )}
@@ -25,10 +28,29 @@ export default function Account() {
   const [modal, setModal] = useState<null | "stop" | "revoke">(null);
   const accounts = usePoll<AccountRef[]>("/api/accounts", 15000);
   useEffect(() => { const q = new URLSearchParams(location.search).get("trader"); if (q) setPick(q); }, []);
-  const trader = pick ?? accounts.data?.[0]?.trader ?? null;
+  const wallet = useWallet();
+  const mine = usePoll<WalletStatus>(wallet.address ? `/api/wallet/${wallet.address}` : null, 6000);
+  // A connected wallet sees its own guard first; with none connected (or none set up) this lists what exists on the network.
+  const trader = pick ?? (mine.data?.guard ? mine.data.trader : null) ?? accounts.data?.[0]?.trader ?? null;
+  const isMine = !!mine.data?.guard && trader === mine.data.trader;
   const { data: v, error, loading } = usePoll<AccountView>(trader ? `/api/account/${trader}` : null, 4000);
   const pendingLeft = useChainCountdown(v?.pending && !v.pending.ready ? v.pending.readyTs : null, v?.now ?? null);
   const coolLeft = useChainCountdown(v?.cooloffUntilTs ?? null, v?.now ?? null);
+  const [act, setAct] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  async function change(action: "pause" | "resume" | "revoke") {
+    if (!wallet.address) return;
+    setAct({ busy: true, error: null });
+    try {
+      const { transactions } = await postJson<{ transactions: { label: string; tx: string }[] }>("/api/tx/build", { action, wallet: wallet.address });
+      for (const tx of await wallet.sign(transactions.map((t) => t.tx))) await postJson("/api/tx/send", { tx });
+      setAct({ busy: false, error: null });
+      setModal(null);
+    } catch (e) {
+      setAct({ busy: false, error: e instanceof Error ? e.message : "Something went wrong." });
+    }
+  }
+  // Only the wallet that owns the guard on screen can change it; anyone else is sent to connect.
+  const ask = (m: "stop" | "revoke") => { setAct({ busy: false, error: null }); if (!wallet.address) wallet.openModal(true); else setModal(m); };
   const choose = (t: string) => { setPick(t); history.replaceState(null, "", `?trader=${t}`); };
 
   const down = !v && (accounts.error || error === "unreachable");
@@ -45,11 +67,16 @@ export default function Account() {
           <h1 className="mt-5 text-[clamp(40px,6vw,72px)] leading-[1.02] tracking-[-0.02em]">Your <span className="text-mint-grad">guard</span></h1>
         </div>
         <div className="flex gap-3">
-          <Button variant="ghost" onClick={() => setModal("stop")} disabled={!v}>{v?.state === "paused" ? "Resume" : "Stop all"}</Button>
-          <Button variant="ghost" onClick={() => setModal("revoke")} disabled={!v} className="!border-[var(--color-danger)]/40 !text-[#ff9b9b] hover:!bg-[var(--color-danger)]/10">Revoke</Button>
+          <Button variant="ghost" onClick={() => ask("stop")} disabled={!v || (!!wallet.address && !isMine)}>{v?.state === "paused" ? "Resume" : "Stop all"}</Button>
+          <Button variant="ghost" onClick={() => ask("revoke")} disabled={!v || (!!wallet.address && !isMine)} className="!border-[var(--color-danger)]/40 !text-[#ff9b9b] hover:!bg-[var(--color-danger)]/10">Revoke</Button>
         </div>
       </Reveal>
 
+      {wallet.address && v && !isMine && mine.data?.guard && <p className="mt-4 text-[12.5px] text-white/45">This is not your account, so Stop all and Revoke are off. <button onClick={() => choose(mine.data!.trader)} className="text-[var(--color-mint)] underline underline-offset-4">Switch to yours</button></p>}
+      {wallet.address && mine.data && !mine.data.guard && (
+        <p className="mt-6 text-[13px] text-white/60">Your wallet ({short(wallet.address)}) has no guard yet, so this shows other accounts on the network. <Link href="/discover" className="font-medium text-[var(--color-mint)] underline underline-offset-4">Follow a leader</Link> to set yours up.</p>
+      )}
+      {isMine && <p className="mt-6 text-[13px] text-white/60">Showing your connected wallet&rsquo;s account.</p>}
       {accounts.data && accounts.data.length > 1 && (
         <div className="mt-6 flex flex-wrap items-center gap-2 text-[12px]">
           <span className="text-white/45">Account</span>
@@ -133,10 +160,13 @@ export default function Account() {
       <p className="mt-8 text-[12px] text-white/35">Live from {API.replace(/^https?:\/\//, "")}, refreshed every few seconds. The buttons above need a connected wallet to sign; none is connected in this build, so nothing is sent.</p>
       </>}
 
-      <Confirm open={modal === "stop"} title={v?.state === "paused" ? "Resume your guard?" : "Stop all activity?"} action="Connect wallet"
-        body="This changes your account on chain, so it must be signed by your wallet. Wallet connection is the next piece; until then this page is read-only." onClose={() => setModal(null)} onConfirm={() => setModal(null)} />
-      <Confirm open={modal === "revoke"} title="Revoke the guard?" action="Connect wallet"
-        body="Revoking takes your Phoenix account back from the guard, so it must be signed by your wallet. Wallet connection is the next piece; until then this page is read-only." onClose={() => setModal(null)} onConfirm={() => setModal(null)} />
+      <Confirm open={modal === "stop"} busy={act.busy} error={act.error} title={v?.state === "paused" ? "Queue resuming?" : "Stop all activity?"} action={v?.state === "paused" ? "Queue resume" : "Stop all"}
+        body={v?.state === "paused"
+          ? `Resuming is a loosening, so it waits out your loosening delay before it takes effect. You can cancel it until then. Your wallet will ask you to approve.`
+          : "Pauses your guard right now: agents and copy links can't open new risk. Positions stay open and can still be reduced. Your wallet will ask you to approve."}
+        onClose={() => setModal(null)} onConfirm={() => change(v?.state === "paused" ? "resume" : "pause")} />
+      <Confirm open={modal === "revoke"} busy={act.busy} error={act.error} title="Revoke the guard?" action="Revoke"
+        body="Pauses the guard, closes the copy engine's registration, then hands your Phoenix account back to your wallet. This takes two approvals in your wallet. Your funds never moved." onClose={() => setModal(null)} onConfirm={() => change("revoke")} />
     </div>
   );
 }

@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Nav from "@/components/Nav";
 import Backdrop from "@/components/Backdrop";
+import { WalletProvider } from "@/lib/wallet";
+import { WalletModal } from "@/components/WalletButton";
 
 export const metadata: Metadata = {
   title: "Firebreak: limits your agent can't break",
@@ -13,9 +15,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body className="grain min-h-screen">
-        <Backdrop />
-        <Nav />
-        <main className="relative z-10">{children}</main>
+        <WalletProvider>
+          <Backdrop />
+          <Nav />
+          <main className="relative z-10">{children}</main>
+          <WalletModal />
+        </WalletProvider>
       </body>
     </html>
   );

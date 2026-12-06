@@ -15,6 +15,8 @@ export interface LeaderCard {
   followers: number;
   /** The leader's price per copied order, in bps; null when no fee is registered. */
   feeBps: number | null;
+  /** The leader's registered operator key a follower agrees to pay (needed to open a link that carries the fee); null when none. */
+  operator: string | null;
   /** Percent over 30 days; null until there are fills with realized P&L and an equity baseline. */
   return30Pct: number | null;
   drawdown30Pct: number | null;
@@ -30,6 +32,7 @@ export interface LeaderCard {
   unverified: string | null;
 }
 
+const NO_KEY = "11111111111111111111111111111111"; // an unset key in a link
 const CLASS_KIND: Record<string, "Crypto" | "Stocks" | "Other"> = { crypto: "Crypto", equities: "Stocks" };
 
 export function kindOf(assets: number[], markets: Map<number, LeaderMarketMeta>): LeaderKind {
@@ -42,7 +45,7 @@ export function kindOf(assets: number[], markets: Map<number, LeaderMarketMeta>)
 export function buildLeaderCards(store: Store, markets: Map<number, LeaderMarketMeta>, now: number, maxCurve = 48): LeaderCard[] {
   return leaderboard(store, now).map((r: Ranked) => {
     const s30 = r.stats30, s90 = r.stats90;
-    const link = store.db.prepare("SELECT fee_bps FROM copy_links WHERE leader = ? AND active = 1 ORDER BY opened_ts DESC LIMIT 1").get(r.trader) as { fee_bps: number } | undefined;
+    const link = store.db.prepare("SELECT fee_bps, leader_operator FROM copy_links WHERE leader = ? AND active = 1 ORDER BY opened_ts DESC LIMIT 1").get(r.trader) as { fee_bps: number; leader_operator: string } | undefined;
     const claimed = store.db.prepare("SELECT fee_bps FROM leaders WHERE trader_account = ?").get(r.trader) as { fee_bps: number | null } | undefined;
     const fee = link?.fee_bps ?? claimed?.fee_bps ?? null;
     const eq = store.db.prepare("SELECT equity FROM equity_snapshots WHERE trader = ? AND ts <= ? ORDER BY ts DESC LIMIT ?").all(r.trader, now, maxCurve) as unknown as { equity: string }[];
@@ -56,6 +59,7 @@ export function buildLeaderCards(store: Store, markets: Map<number, LeaderMarket
       markets: assets.map((a) => ({ symbol: markets.get(a)?.symbol ?? `market ${a}`, logo: markets.get(a)?.logo ?? null })),
       followers: s30.followers,
       feeBps: fee && fee > 0 ? fee : null,
+      operator: fee && fee > 0 && link?.leader_operator && link.leader_operator !== NO_KEY ? link.leader_operator : null,
       return30Pct: s30.returnBps === null ? null : s30.returnBps / 100,
       drawdown30Pct: s30.maxDrawdownBps === null ? null : s30.maxDrawdownBps / 100,
       riskDots: active ? 1 + Math.min(4, Math.floor(r.riskScore / 20)) : null,

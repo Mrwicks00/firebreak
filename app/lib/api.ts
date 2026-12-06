@@ -21,14 +21,14 @@ export interface LeaderCard {
   trader: string; name: string | null;
   kind: "Crypto" | "Stocks" | "Mixed" | "Other" | "New";
   markets: { symbol: string; logo: string | null }[];
-  followers: number; feeBps: number | null;
+  followers: number; feeBps: number | null; operator: string | null;
   return30Pct: number | null; drawdown30Pct: number | null; riskDots: number | null;
   curve: number[]; trades: number; historyDays: number;
   ranked: boolean; note: string | null; unverified: string | null;
 }
 export interface AccountRef { trader: string; owner: string }
 
-async function getJson<T>(path: string): Promise<T> {
+export async function getJson<T>(path: string): Promise<T> {
   const r = await fetch(`${API}${path}`, { cache: "no-store" });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((body as { error?: string }).error ?? `HTTP ${r.status}`);
@@ -83,3 +83,16 @@ export const hms = (s: number) => {
 };
 export const short = (k: string) => `${k.slice(0, 4)}…${k.slice(-4)}`;
 export const clock = (ts: number) => new Date(ts * 1000).toISOString().slice(11, 19);
+
+export async function postJson<T>(path: string, body: unknown): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(`${API}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error("Can't reach the account service. Is it running?");
+  }
+  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  if (!r.ok) throw new Error(j.error ?? `Request failed (${r.status})`);
+  return j as T;
+}
+export interface WalletStatus { wallet: string; trader: string; registered: boolean; collateralUsd: number | null; guard: boolean; engineAllowed: boolean; solLamports: number }

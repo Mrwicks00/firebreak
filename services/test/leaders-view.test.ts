@@ -39,6 +39,7 @@ test("followers, fee, markets, curve and drawdown come from real rows", () => {
   const [c] = buildLeaderCards(s, markets, NOW);
   assert.equal(c.followers, 1, "a closed link is not a follower");
   assert.equal(c.feeBps, 10);
+  assert.equal(c.operator, "op", "a follower needs the operator key to agree to the fee");
   assert.deepEqual(c.markets.map((m) => m.symbol), ["SOL", "NVDA"]);
   assert.equal(c.kind, "Mixed");
   assert.deepEqual(c.curve, [100, 120, 90, 95]);
@@ -56,4 +57,11 @@ test("a zero fee is shown as no fee, and fills with P&L give a real return", () 
   const [c] = buildLeaderCards(s, markets, NOW);
   assert.equal(c.feeBps, null);
   assert.equal(c.return30Pct, 10);
+});
+
+test("an unset operator key is not an operator", () => {
+  const s = new Store();
+  s.db.prepare("INSERT INTO copy_links (follower, leader, size_ratio_bps, max_loss, start_equity, leader_operator, fee_bps, active, opened_ts) VALUES ('F1','L9',5000,'1','1','11111111111111111111111111111111',0,1,5)").run();
+  const [c] = buildLeaderCards(s, markets, NOW);
+  assert.deepEqual([c.operator, c.feeBps], [null, null]);
 });

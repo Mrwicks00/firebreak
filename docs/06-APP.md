@@ -24,6 +24,15 @@ No mock data on this page. A read-only service (`services/phoenix/account-server
 - Verified against real fork data: normal account (loss, counters, feed with the follow event and fee), cool-off started by the watcher (banner + countdown), queued 10x -> 12x loosening (3 d countdown). Not verified against a real account: the escape-hatch "On" card (the `Exit` decoder follows `state.rs`, unit-tested, but not yet checked against bytes the program wrote).
 - The Product page still uses labelled sample data.
 
+### Wallet: connect, follow, stop, revoke
+- **Connection:** Wallet Standard (`app/lib/wallet.tsx`), so Phantom, Solflare and any standard wallet appear on their own; nothing else is bundled. Quiet reconnect to the last wallet; follows an account switch inside the wallet.
+- **Who signs:** only the wallet. The server (`services/phoenix/tx-api.ts`) builds UNSIGNED transactions, the browser asks the wallet to sign them (the person approves), and `POST /api/tx/send` relays signed bytes to the fork. No key is ever on the server. Requests are shape-checked before anything is built.
+- **Follow flow** (`app/lib/follow.ts`): checks what the wallet still needs and shows only those steps. Real steps: create the Phoenix account, one wallet batch for init limits + delegate + register the copy engine, then follow (with the leader's operator key, so the fee the follower sees is the fee on chain). Rerunning after a failure is safe.
+- **Fork-only steps, labelled "local fork only" in the UI:** free test funds (airdrop + fake USDC cheatcodes), activation (stands in for Phoenix's invite flow), and the $1,000 test deposit. On mainnet these do not exist; the person funds their own Phoenix account.
+- **Stop all** = `pause` (immediate). **Resume** = a queued `unpause`; it waits out the owner's loosening delay (3 d) by design, so a hijacked key cannot resume quickly. **Revoke** = `revoke` (pause, clear queued change, close the copy-engine registration) then Phoenix `delegate_trader` back to the wallet: two approvals. Other caller registrations cannot be listed on chain (a caller account has no trader field); they stay but are inert.
+- These buttons only work when the connected wallet owns the account on screen.
+- **Proven with:** `services/phoenix/e2e-wallet-follow.ts` (a script playing the wallet with a fresh key) and `e2e-wallet-ui.ts` (the real app in headless Chrome with a mock Wallet Standard wallet: connect, follow a no-fee leader and a fee-paying leader, pause, queued resume, revoke). **Not tested:** Phantom or Solflare themselves (they need their browser extensions); the mock wallet exercises the app's wallet code, not theirs.
+
 ### `/discover` reads live leaders
 `GET /api/leaders` returns one card per tracked leader (open copy links plus claimed profiles), built by the pure `services/leaderboard/view.ts` on top of the existing ranking. Nothing on a card is typed in:
 - Name: only from a signature-checked claim (`POST /api/leaders/claim`, same `claimLeader` the leaderboard API uses). Unclaimed leaders show as "Unclaimed profile" with their address.

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
 import { usePoll, type AccountRef } from "@/lib/api";
+import WalletButton from "@/components/WalletButton";
 
 const LINKS = [
   { href: "/", label: "Product" },
@@ -48,6 +49,7 @@ export default function Nav() {
             <span className="relative flex h-2 w-2">{status !== "offline" && <span className="absolute inset-0 rounded-full bg-[var(--color-mint)]" style={{ animation: "pulse-ring 2s ease-out infinite" }} />}<span className={`relative h-2 w-2 rounded-full ${status === "offline" ? "bg-white/30" : "bg-[var(--color-mint)]"}`} /></span>
             {status === "live" ? "Local fork · live" : status === "offline" ? "Local fork · offline" : "Local fork · demo data"}
           </span>
+          <WalletButton />
           <Link href="/discover" className="rounded-lg bg-[var(--color-mint)] px-4 py-2.5 text-[13px] font-semibold text-[var(--color-ink)] transition-transform duration-300 hover:-translate-y-0.5 active:translate-y-0">
             Start copying
           </Link>

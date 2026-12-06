@@ -2,17 +2,22 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button, Portal, Tag, ease } from "@/components/ui";
+import Link from "next/link";
 import { short, type LeaderCard } from "@/lib/api";
+import { useWallet } from "@/lib/wallet";
+import { useFollowFlow } from "@/lib/follow";
 
 export default function FollowDrawer({ leader, onClose }: { leader: LeaderCard | null; onClose: () => void }) {
   const [loss, setLoss] = useState(50);
   const [ratio, setRatio] = useState(50);
   const [mk, setMk] = useState<string[]>([]);
   const name = leader ? (leader.name ?? short(leader.trader)) : "";
+  const wallet = useWallet();
+  const flow = useFollowFlow();
   const [weekend, setWeekend] = useState(true);
   const [step, setStep] = useState<"set" | "review">("set");
 
-  useEffect(() => { if (leader) { setStep("set"); setMk(leader.markets.map((m) => m.symbol)); } }, [leader]);
+  useEffect(() => { if (leader) { setStep("set"); setMk(leader.markets.map((m) => m.symbol)); } flow.reset(); }, [leader]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -65,8 +70,32 @@ export default function FollowDrawer({ leader, onClose }: { leader: LeaderCard |
                       <li key={k} className="flex justify-between gap-4 px-5 py-3.5"><span className="text-white/55">{k}</span><span className="text-right font-medium">{v}</span></li>))}
                   </ul>
                   <p className="mt-5 text-[12.5px] leading-relaxed text-white/55">Signing does three things: delegates your Phoenix account to the guard, sets these limits, and opens the follow link. We never ask for a deposit; your funds stay in your Phoenix account.</p>
-                  <div className="glass mt-4 rounded-xl p-4 text-[12.5px] text-white/65"><Tag tone="mute">Demo build</Tag><p className="mt-2">Wallet signing is not connected in this build, so nothing is signed or sent. The same flow runs end to end on the local fork from the command line.</p></div>
-                  <div className="mt-auto flex gap-3 pt-8"><Button variant="ghost" onClick={() => setStep("set")} className="flex-1">Back</Button><Button disabled className="flex-[2]">Connect wallet to sign</Button></div>
+                  {flow.stages.length > 0 && (
+                    <ul className="glass mt-4 divide-y divide-[var(--color-line)] rounded-xl text-[13px]" aria-live="polite">
+                      {flow.stages.map((st) => (
+                        <li key={st.id} className="flex items-start gap-3 px-4 py-3">
+                          <span className={`mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full text-[11px] ${st.state === "done" ? "bg-[var(--color-mint)]/20 text-[var(--color-mint)]" : st.state === "error" ? "bg-[var(--color-danger)]/20 text-[var(--color-danger)]" : st.state === "doing" ? "border border-[var(--color-mint)] text-[var(--color-mint)]" : "border border-white/20 text-white/30"}`}>
+                            {st.state === "done" ? "✓" : st.state === "error" ? "✕" : st.state === "doing" ? <motion.span className="h-1.5 w-1.5 rounded-full bg-[var(--color-mint)]" animate={{ opacity: [1, 0.2, 1] }} transition={{ duration: 1, repeat: Infinity }} /> : ""}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className={st.state === "todo" ? "text-white/45" : "text-white"}>{st.label}</span>
+                            {st.fork && <span className="ml-2 rounded border border-white/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-white/45">local fork only</span>}
+                            {st.note && <span className="mt-1 block text-[12px] text-[#ff9b9b]">{st.note}</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {flow.doneTrader && <p className="mt-4 text-[13px] text-white/70">You are now copying {name}. <Link href={`/account?trader=${flow.doneTrader}`} onClick={onClose} className="font-medium text-[var(--color-mint)] underline underline-offset-4">See it on My account</Link></p>}
+                  {!wallet.address && <p className="mt-4 text-[12.5px] text-white/50">Connect a wallet to continue. Nothing is signed until you approve it in your wallet.</p>}
+                  <div className="mt-auto flex gap-3 pt-8">
+                    <Button variant="ghost" onClick={() => { flow.reset(); setStep("set"); }} disabled={flow.running} className="flex-1">Back</Button>
+                    {!wallet.address
+                      ? <Button onClick={() => wallet.openModal(true)} className="flex-[2]">Connect wallet</Button>
+                      : flow.doneTrader
+                        ? <Button onClick={onClose} className="flex-[2]">Done</Button>
+                        : <Button onClick={() => flow.run(leader, { maxLossUsd: loss, sizeRatioBps: ratio * 100, markets: mk, weekendReduced: weekend })} disabled={flow.running || mk.length === 0} className="flex-[2]">{flow.running ? "Working…" : flow.error ? "Try again" : "Follow " + name}</Button>}
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>
