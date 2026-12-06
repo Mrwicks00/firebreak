@@ -14,13 +14,15 @@ export const CHECKS = [
 ] as const;
 
 export const MARKETS = [
-  { sym: "BTC", name: "Bitcoin", kind: "Crypto" },
-  { sym: "SOL", name: "Solana", kind: "Crypto" },
-  { sym: "NVDA", name: "Nvidia", kind: "Stocks" },
-  { sym: "XAU", name: "Gold", kind: "Commodity" },
-  { sym: "TSLA", name: "Tesla", kind: "Stocks" },
-  { sym: "ETH", name: "Ether", kind: "Crypto" },
+  { sym: "BTC", name: "Bitcoin", kind: "Crypto", logo: "/logos/btc.svg" },
+  { sym: "SOL", name: "Solana", kind: "Crypto", logo: "/logos/sol.svg" },
+  { sym: "NVDA", name: "Nvidia", kind: "Stocks", logo: "/logos/nvidia.svg" },
+  { sym: "XAU", name: "Gold", kind: "Commodity", logo: "/logos/xau.svg" },
+  { sym: "TSLA", name: "Tesla", kind: "Stocks", logo: "/logos/tesla.svg" },
+  { sym: "ETH", name: "Ether", kind: "Crypto", logo: "/logos/eth.svg" },
 ] as const;
+
+export const LOGO: Record<string, string> = Object.fromEntries(MARKETS.map((m) => [m.sym, m.logo]));
 
 export interface Leader {
   id: string; name: string; handle: string; kind: "Crypto" | "Stocks"; ret30: number; dd: number; risk: number;

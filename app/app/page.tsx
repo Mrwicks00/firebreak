@@ -47,7 +47,10 @@ export default function Home() {
           <div className="glass grid grid-cols-2 overflow-hidden rounded-2xl sm:grid-cols-3 lg:grid-cols-6">
             {MARKETS.map((m, i) => (
               <div key={m.sym} className="sheen group relative border-b border-r border-[var(--color-line)] p-5 transition-colors duration-500 hover:bg-white/[0.04] [&:nth-child(2n)]:border-r-0 sm:[&:nth-child(2n)]:border-r sm:[&:nth-child(3n)]:border-r-0 lg:[&:nth-child(3n)]:border-r lg:[&:nth-child(6n)]:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 sm:[&:nth-last-child(-n+3)]:border-b-0 lg:border-b-0">
-                <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--color-line)] bg-black/40 text-[13px] font-semibold text-[var(--color-mint)] transition-transform duration-500 group-hover:scale-110">{m.sym}</div>
+                <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--color-line)] bg-black/50 transition-transform duration-500 group-hover:scale-110">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={m.logo} alt={`${m.name} logo`} width={30} height={30} className="h-[30px] w-[30px]" />
+                </div>
                 <div className="h-8"><Sparkline data={curves[m.sym]} w={120} h={32} /></div>
                 <div className="mt-3 text-[14px]">{m.name}</div>
                 <div className="mt-0.5 text-[11px] text-white/45">{m.kind} perp</div>

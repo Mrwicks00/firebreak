@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button, Portal, Tag, ease } from "@/components/ui";
-import type { Leader } from "@/lib/demo";
+import { LOGO, type Leader } from "@/lib/demo";
 
 const MARKETS = ["BTC", "SOL", "ETH", "NVDA"];
 
@@ -49,7 +49,9 @@ export default function FollowDrawer({ leader, onClose }: { leader: Leader | nul
                   </div>
                   <div className="mt-6"><div className="mb-2 text-[13px] text-white/60">Markets allowed</div>
                     <div className="flex flex-wrap gap-2">{MARKETS.map((m) => { const on = mk.includes(m); return (
-                      <button key={m} onClick={() => setMk(on ? mk.filter((x) => x !== m) : [...mk, m])} aria-pressed={on} className={`rounded-lg border px-4 py-2 text-[13px] font-medium transition-all duration-300 ${on ? "border-white bg-white text-[var(--color-ink)]" : "border-white/20 text-white/70 hover:border-white/50"}`}>{m}</button>); })}</div></div>
+                      <button key={m} onClick={() => setMk(on ? mk.filter((x) => x !== m) : [...mk, m])} aria-pressed={on} className={`flex items-center gap-2 rounded-lg border py-2 pl-2.5 pr-4 text-[13px] font-medium transition-all duration-300 ${on ? "border-white bg-white text-[var(--color-ink)]" : "border-white/20 text-white/70 hover:border-white/50"}`}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={LOGO[m]} alt="" width={18} height={18} className="h-[18px] w-[18px]" />{m}</button>); })}</div></div>
                   <button onClick={() => setWeekend(!weekend)} role="switch" aria-checked={weekend} className="glass mt-6 flex items-center justify-between rounded-xl p-4 text-left">
                     <span><span className="block text-[14px] font-medium">Weekend mode</span><span className="block text-[12px] text-white/50">Lower leverage while stock markets are closed</span></span>
                     <span className={`relative h-6 w-11 rounded-full transition-colors duration-300 ${weekend ? "bg-[var(--color-mint)]" : "bg-white/20"}`}><motion.span className="absolute top-0.5 h-5 w-5 rounded-full bg-white" animate={{ left: weekend ? 22 : 2 }} transition={{ type: "spring", stiffness: 600, damping: 38 }} /></span>

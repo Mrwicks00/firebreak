@@ -15,3 +15,4 @@ npm run build && npm start                # production
 ## Credits
 - Mona Sans: GitHub, SIL Open Font License 1.1.
 - Photos (Pexels, free licence, tinted green in CSS): `public/img/devices.jpg` (pexels.com/photo/dark-trading-screen-with-cryptocurrency-charts-38375326), `public/img/chart.jpg` (pexels.com/photo/financial-chart-analysis-on-dark-background-38782895).
+- Logos in `public/logos`: BTC, ETH, SOL from `cryptocurrency-icons` (CC0); NVIDIA and Tesla from Simple Icons (CC0 files; the marks are trademarks of their owners and are used only to identify the market); the gold bar is drawn in-house. Firebreak is not affiliated with any of them.
