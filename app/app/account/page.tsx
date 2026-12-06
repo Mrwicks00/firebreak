@@ -42,7 +42,7 @@ export default function Account() {
     if (!wallet.address) return;
     setAct({ busy: true, error: null });
     try {
-      const { transactions } = await postJson<{ transactions: { label: string; tx: string }[] }>("/api/tx/build", { action, wallet: wallet.address });
+      const { transactions } = await postJson<{ transactions: { label: string; tx: string }[] }>("/api/tx/build", { action, wallet: wallet.address, ...(action === "revoke" ? { unfollow: (following.data ?? []).map((f) => f.leader) } : {}) });
       for (const tx of await wallet.sign(transactions.map((t) => t.tx))) await postJson("/api/tx/send", { tx });
       setAct({ busy: false, error: null });
       setModal(null);
@@ -78,9 +78,9 @@ export default function Account() {
         <p className="mt-6 text-[13px] text-white/60">Your wallet ({short(wallet.address)}) has no guard yet, so this shows other accounts on the network. <Link href="/discover" className="font-medium text-[var(--color-mint)] underline underline-offset-4">Follow a leader</Link> to set yours up.</p>
       )}
       {isMine && <p className="mt-6 text-[13px] text-white/60">Showing your connected wallet&rsquo;s account.</p>}
-      {accounts.data && accounts.data.length > 1 && (
+      {accounts.data && accounts.data.length > 1 && !isMine && (
         <div className="mt-6 flex flex-wrap items-center gap-2 text-[12px]">
-          <span className="text-white/45">Account</span>
+          <span className="text-white/45">Other accounts on this fork</span>
           {accounts.data.map((a) => <button key={a.trader} onClick={() => choose(a.trader)} className={`rounded-md border px-2.5 py-1 tabular-nums transition-colors ${a.trader === trader ? "border-[var(--color-mint)]/50 bg-[var(--color-mint)]/10 text-[var(--color-mint)]" : "border-white/15 text-white/60 hover:border-white/30"}`}>{short(a.trader)}</button>)}
         </div>
       )}

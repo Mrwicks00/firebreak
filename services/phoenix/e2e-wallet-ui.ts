@@ -118,7 +118,7 @@ try {
   await shot("wallet-3b-discover-following.png");
   console.log("   discover marks the leader as Following");
   await ev(`document.querySelector('a[href="/account"]').click()`);
-  await waitFor(`location.pathname === "/account" && document.body.innerText.includes("Your guard")`, "back on account");
+  await waitFor(`location.pathname === "/account" && document.body.innerText.includes("Showing your connected wallet") && document.body.innerText.includes("Fork SOL")`, "back on my own account");
   const status = async () => (await (await fetch(`http://127.0.0.1:8787/api/wallet/${address}`)).json()) as { engineAllowed: boolean };
   const dlg = `document.querySelector('[role=alertdialog]')`;
 
@@ -145,7 +145,14 @@ try {
   const after = (await ev(`window.__mock.signed`)) as number;
   if (after - before !== 2) throw new Error(`revoke should sign 2 transactions, signed ${after - before}`);
   if ((await status()).engineAllowed) throw new Error("copy engine registration still open after revoke");
-  console.log("   engine registration closed; 2 transactions signed");
+  const trader = ((await (await fetch(`http://127.0.0.1:8787/api/wallet/${address}`)).json()) as { trader: string }).trader;
+  await waitFor(`true`, "settle", 1);
+  let left = 1;
+  for (let i = 0; i < 10 && left; i++) { left = ((await (await fetch(`http://127.0.0.1:8787/api/following/${trader}`)).json()) as unknown[]).length; if (left) await sleep(1500); }
+  if (left) throw new Error("the copy link is still active after revoke");
+  await waitFor(`document.body.innerText.includes("Not copying anyone")`, "Following card empties on the page", 20_000);
+  await shot("wallet-5-revoked.png");
+  console.log("   engine registration closed, copy link closed, Following is empty; 2 transactions signed");
   console.log("\nresult: OK: connect, follow, pause, queued resume and revoke all work in the real UI (mock wallet)");
 } catch (e) {
   console.error("\nFAILED:", (e as Error).message);

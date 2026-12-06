@@ -32,7 +32,8 @@ export interface WalletStatus {
 export type BuildRequest =
   | { action: "register"; wallet: string }
   | { action: "deposit"; wallet: string; amountUsd: number }
-  | { action: "pause" | "resume" | "revoke"; wallet: string }
+  | { action: "pause" | "resume"; wallet: string }
+  | { action: "revoke"; wallet: string; unfollow: string[] }
   | { action: "follow"; wallet: string; leaderTrader: string; leaderOperator?: string; sizeRatioBps: number; maxLossUsd: number; markets: string[]; weekendReduced: boolean };
 export interface TxPorts {
   status(wallet: string): Promise<WalletStatus>;
@@ -53,7 +54,12 @@ export function parseBuildRequest(raw: unknown): BuildRequest {
   if (typeof r.wallet !== "string" || !BASE58.test(r.wallet)) throw bad("wallet must be a base58 address");
   const wallet = r.wallet;
   if (r.action === "register") return { action: "register", wallet };
-  if (r.action === "pause" || r.action === "resume" || r.action === "revoke") return { action: r.action, wallet };
+  if (r.action === "pause" || r.action === "resume") return { action: r.action, wallet };
+  if (r.action === "revoke") {
+    const list = r.unfollow ?? [];
+    if (!Array.isArray(list) || list.length > 8 || !list.every((x) => typeof x === "string" && BASE58.test(x))) throw new ApiError(400, "unfollow must be up to 8 leader accounts");
+    return { action: "revoke", wallet, unfollow: list as string[] };
+  }
   if (r.action === "deposit") {
     if (typeof r.amountUsd !== "number" || !(r.amountUsd > 0) || r.amountUsd > 100_000) throw bad("amountUsd must be between 0 and 100,000");
     return { action: "deposit", wallet, amountUsd: r.amountUsd };

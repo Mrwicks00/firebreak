@@ -109,6 +109,8 @@ test("build requests: shape is checked, junk is a 400 before anything is built",
   const ok = { action: "follow", wallet: W, leaderTrader: L, sizeRatioBps: 5000, maxLossUsd: 50, markets: ["SOL"], weekendReduced: true };
   assert.equal(parseBuildRequest(ok).action, "follow");
   for (const a of ["pause", "resume", "revoke"]) assert.equal(parseBuildRequest({ action: a, wallet: W }).action, a);
+  assert.deepEqual((parseBuildRequest({ action: "revoke", wallet: W, unfollow: [W] }) as { unfollow: string[] }).unfollow, [W]);
+  assert.throws(() => parseBuildRequest({ action: "revoke", wallet: W, unfollow: ["x"] }), /unfollow/);
   assert.throws(() => parseBuildRequest({ action: "revoke" }), /wallet/);
   for (const bad of [
     null, "x", { action: "nope", wallet: W }, { action: "register", wallet: "not base58!" }, { action: "register" },

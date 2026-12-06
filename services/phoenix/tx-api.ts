@@ -13,6 +13,7 @@ import { API_URL, FORK_RPC, GUARD_PROGRAM_ID, address, airdrop, call, rpc } from
 import { allMarkets, computeBudget, guardCode, marketAccounts, midUsd, pdas, toKit, type MarketInfo } from "./guardfork.ts";
 import { readTrader } from "./adapters.ts";
 import { IX, followInstruction, initLimitsData, registerCallerData, type Rules, type TxInstruction } from "../lib/ix.ts";
+import { decodeBase58 } from "../lib/base58.ts";
 import { GUARD_ERRORS } from "../lib/errors.ts";
 import { ApiError } from "../leaderboard/api.ts";
 import type { BuildRequest, TxPorts, WalletStatus } from "../account/api.ts";
@@ -168,8 +169,19 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
             data: Uint8Array.of(IX.REVOKE),
           };
           const back = await client.ixs.buildDelegateTrader({ traderWallet: wallet, traderPdaIndex: 0, traderSubaccountIndex: 0, newPositionAuthority: address(wallet) });
+          // Close the copy links too, so nobody is still counted as copied after a revoke (only links that exist on chain).
+          const unfollows: TxInstruction[] = [];
+          for (const leader of req.action === "revoke" ? req.unfollow : []) {
+            const link = pdas.copy(trader, leader);
+            if (!(await exists(link))) continue;
+            unfollows.push({
+              programId: GUARD_PROGRAM_ID,
+              accounts: [{ pubkey: wallet, isSigner: true, isWritable: true }, { pubkey: limits, isSigner: false, isWritable: false }, { pubkey: link, isSigner: false, isWritable: true }],
+              data: Uint8Array.from([IX.UNFOLLOW, ...decodeBase58(leader)]),
+            });
+          }
           return [
-            { label: "Pause the guard and close its callers", tx: await unsigned(wallet, [toKit(revoke)]) },
+            { label: "Stop copying, pause the guard and close its callers", tx: await unsigned(wallet, [...unfollows, revoke].map(toKit)) },
             { label: "Take your Phoenix account back", tx: await unsigned(wallet, [back as never]) },
           ];
         }
