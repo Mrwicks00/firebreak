@@ -66,7 +66,8 @@
 - [x] Venue adapter trait: read-side `Venue` trait, Phoenix is the only implementation, boundary enforced by test. Velocity adapter NOT built (layouts unverified).
 
 ## 10. App
-- [ ] Discover, leader profile, follow flow (max loss slider), my account (feed, pending loosenings, stop all, revoke), operator console, agent page, escape-hatch page, verify page.
+- [x] App built as 3 pages (`app/`, Next.js + Tailwind + motion; see `app/README.md`): Product (verify content included), Discover (+ follow flow with max-loss slider), My account (feed, limits, pending loosening countdown, stop all, revoke, escape hatch). Screens load, filter, slide, open/close and typecheck; production build passes; checked at 1440 and 390 px.
+- [ ] Not built: dedicated leader profile page, operator console, agent page, real wallet adapter (Solflare/Phantom), live data (screens use labelled demo data, not the leaderboard API or guard events yet).
 
 ## 11. Proof and ship
 - [ ] `scripts/verify/run.sh` (local mainnet clone, no keys/money).

@@ -12,6 +12,9 @@ Next.js + Tailwind, wallet adapter (Solflare first, Phantom). Mobile-first layou
 7. **Escape hatch:** enable (create smart-account owner), registered home wallet, monitored venues, signal history, test-trigger on devnet/local.
 8. **Verify:** links to on-chain proofs and the verify-it-yourself script.
 
+## Built (section 10)
+Consolidated into three pages by design (fewer, tighter screens): `/` product + verify, `/discover` leaderboard + follow flow, `/account` my account + escape hatch. Not built yet: leader profile page, operator console, agent page, wallet adapter, live data. See `app/README.md`.
+
 ## UX rules
 - Every refusal shows the human reason ("blocked: over your $50 max loss").
 - Tightening is instant; loosening shows "takes effect in 72h".
