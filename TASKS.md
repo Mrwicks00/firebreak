@@ -81,7 +81,7 @@
 - [x] Stop/sweep at chain level: unfollow closes the link; the wallet closes the box (reduce-only) and sweeps it with Phoenix's wallet-only sweep (tested).
 - [x] Escape hatch with boxes: decided with the owner: escape-hatch accounts do not get boxes (only the guard could sign for them, and the guard never moves money between accounts). Stated on the product page and in docs/06.
 - [x] App: tx builders for the box steps (`follow_box`, `box_top_up`, `box_stop`), "Put $X in this copy's box" slider, per-box cards (top-up countdown, top up, stop), wording per G3 caveat; copy engine and indexer trade/record the box. Proven on the fork with a fresh key and in the real UI with a mock wallet.
-- [ ] Demo on the fork: a leader trade copied into a box while the main account is untouched (a live liquidation cannot be shown here).
+- [x] Demo on the fork (`services/phoenix/e2e-box-copy.ts`): a leader trade copied into a box while the main account is untouched. A live liquidation cannot be shown here (G3).
 
 ## 11. Proof and ship
 - [ ] `scripts/verify/run.sh` (local mainnet clone, no keys/money).
