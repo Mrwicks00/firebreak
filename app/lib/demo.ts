@@ -36,23 +36,3 @@ export const LEADERS: Leader[] = [
   { id: "l5", name: "Ironbark", handle: "Hv6N…c9Ke", kind: "Crypto", ret30: 22.6, dd: 9.9, risk: 4, followers: 640, fee: 0.75, curve: [10, 13, 12, 15, 14, 18, 17, 21, 20, 24, 23, 27] },
   { id: "l6", name: "Seaglass", handle: "Cq1P…m7Tt", kind: "Stocks", ret30: 14.9, dd: 5.3, risk: 3, followers: 331, fee: 0.5, curve: [10, 12, 11, 13, 14, 13, 15, 17, 16, 18, 19, 20] },
 ];
-
-export const LIMITS = [
-  ["Markets", "BTC · SOL · NVDA"],
-  ["Max order", "$2,500"],
-  ["Max position", "$10,000"],
-  ["Price band", "±1.0%"],
-  ["Max leverage", "5.0×"],
-  ["Daily loss budget", "$50.00"],
-  ["Weekend mode", "Reduced · 2×"],
-  ["Cool-off after loss", "24 h"],
-] as const;
-
-export const FEED = [
-  { t: "14:02:11", ok: true, text: "Agent bought 0.02 BTC at $97,412", note: "all 8 checks passed" },
-  { t: "14:01:48", ok: false, text: "Agent tried to buy 40 SOL", note: "Blocked: over your per-order size cap (6001)" },
-  { t: "13:58:20", ok: true, text: "Copy of Kestrel: sold 3 SOL", note: "mirrored at 50% size" },
-  { t: "13:41:07", ok: false, text: "Agent tried to open NVDA while closed", note: "Blocked: weekend mode limits you to 2× (6007)" },
-  { t: "13:30:55", ok: true, text: "Agent reduced BTC position", note: "reduce-only is never blocked" },
-  { t: "13:12:09", ok: false, text: "Agent tried a SOL order 4% off the mark", note: "Blocked: outside your ±1% price band (6006)" },
-] as const;

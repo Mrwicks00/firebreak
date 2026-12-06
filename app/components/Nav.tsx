@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
+import { usePoll, type AccountRef } from "@/lib/api";
 
 const LINKS = [
   { href: "/", label: "Product" },
@@ -23,6 +24,10 @@ export function Logo({ className = "" }: { className?: string }) {
 
 export default function Nav() {
   const path = usePathname();
+  // Only the account page reads live data so far; the other pages say so.
+  const onLive = path.startsWith("/account");
+  const api = usePoll<AccountRef[]>(onLive ? "/api/accounts" : null, 10000);
+  const status: "live" | "offline" | "demo" = !onLive ? "demo" : api.data ? "live" : api.error ? "offline" : "demo";
   return (
     <header className="fixed inset-x-0 top-0 z-50">
       <div className="mx-auto flex max-w-[1240px] items-center justify-between px-5 py-5 sm:px-8">
@@ -40,8 +45,8 @@ export default function Nav() {
         </nav>
         <div className="flex items-center gap-3">
           <span className="hidden items-center gap-2 rounded-full border border-[var(--color-line)] px-3 py-1.5 text-[11px] text-white/60 md:flex">
-            <span className="relative flex h-2 w-2"><span className="absolute inset-0 rounded-full bg-[var(--color-mint)]" style={{ animation: "pulse-ring 2s ease-out infinite" }} /><span className="relative h-2 w-2 rounded-full bg-[var(--color-mint)]" /></span>
-            Local fork · demo data
+            <span className="relative flex h-2 w-2">{status !== "offline" && <span className="absolute inset-0 rounded-full bg-[var(--color-mint)]" style={{ animation: "pulse-ring 2s ease-out infinite" }} />}<span className={`relative h-2 w-2 rounded-full ${status === "offline" ? "bg-white/30" : "bg-[var(--color-mint)]"}`} /></span>
+            {status === "live" ? "Local fork · live" : status === "offline" ? "Local fork · offline" : "Local fork · demo data"}
           </span>
           <Link href="/discover" className="rounded-lg bg-[var(--color-mint)] px-4 py-2.5 text-[13px] font-semibold text-[var(--color-ink)] transition-transform duration-300 hover:-translate-y-0.5 active:translate-y-0">
             Start copying

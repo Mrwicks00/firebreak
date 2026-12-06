@@ -2,16 +2,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button, Card, Count, Portal, Reveal, Tag, ease } from "@/components/ui";
-import { FEED, LIMITS } from "@/lib/demo";
-
-const BUDGET = 50, USED = 18.4;
-
-function useCountdown(seconds: number) {
-  const [left, setLeft] = useState(seconds);
-  useEffect(() => { const t = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000); return () => clearInterval(t); }, []);
-  const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), s = left % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
+import { API, clock, hms, short, useChainCountdown, usePoll, type AccountRef, type AccountView } from "@/lib/api";
 
 function Confirm({ open, title, body, action, onClose, onConfirm }: { open: boolean; title: string; body: string; action: string; onClose: () => void; onConfirm: () => void }) {
   return (
@@ -30,13 +21,21 @@ function Confirm({ open, title, body, action, onClose, onConfirm }: { open: bool
 }
 
 export default function Account() {
-  const [paused, setPaused] = useState(false);
-  const [revoked, setRevoked] = useState(false);
+  const [pick, setPick] = useState<string | null>(null);
   const [modal, setModal] = useState<null | "stop" | "revoke">(null);
-  const [escape, setEscape] = useState(true);
-  const countdown = useCountdown(71 * 3600 + 12 * 60 + 40);
-  const pct = (USED / BUDGET) * 100;
-  const state = revoked ? "Revoked" : paused ? "Paused" : "Active";
+  const accounts = usePoll<AccountRef[]>("/api/accounts", 15000);
+  useEffect(() => { const q = new URLSearchParams(location.search).get("trader"); if (q) setPick(q); }, []);
+  const trader = pick ?? accounts.data?.[0]?.trader ?? null;
+  const { data: v, error, loading } = usePoll<AccountView>(trader ? `/api/account/${trader}` : null, 4000);
+  const pendingLeft = useChainCountdown(v?.pending && !v.pending.ready ? v.pending.readyTs : null, v?.now ?? null);
+  const coolLeft = useChainCountdown(v?.cooloffUntilTs ?? null, v?.now ?? null);
+  const choose = (t: string) => { setPick(t); history.replaceState(null, "", `?trader=${t}`); };
+
+  const down = !v && (accounts.error || error === "unreachable");
+  const empty = !v && !loading && accounts.data && accounts.data.length === 0;
+  const pct = v && v.loss.budgetUsd > 0 ? Math.min(100, (v.loss.usedUsd / v.loss.budgetUsd) * 100) : 0;
+  const state = v?.state === "paused" ? "Paused" : v?.state === "cooloff" ? "Cool-off" : "Active";
+  const tone = v?.state === "paused" ? "mute" : v?.state === "cooloff" ? "danger" : "mint";
 
   return (
     <div className="mx-auto max-w-[1240px] px-5 pb-32 pt-44 sm:px-8 sm:pt-40">
@@ -46,51 +45,76 @@ export default function Account() {
           <h1 className="mt-5 text-[clamp(40px,6vw,72px)] leading-[1.02] tracking-[-0.02em]">Your <span className="text-mint-grad">guard</span></h1>
         </div>
         <div className="flex gap-3">
-          <Button variant="ghost" onClick={() => setModal("stop")} disabled={revoked}>{paused ? "Resume" : "Stop all"}</Button>
-          <Button variant="ghost" onClick={() => setModal("revoke")} disabled={revoked} className="!border-[var(--color-danger)]/40 !text-[#ff9b9b] hover:!bg-[var(--color-danger)]/10">Revoke</Button>
+          <Button variant="ghost" onClick={() => setModal("stop")} disabled={!v}>{v?.state === "paused" ? "Resume" : "Stop all"}</Button>
+          <Button variant="ghost" onClick={() => setModal("revoke")} disabled={!v} className="!border-[var(--color-danger)]/40 !text-[#ff9b9b] hover:!bg-[var(--color-danger)]/10">Revoke</Button>
         </div>
       </Reveal>
 
+      {accounts.data && accounts.data.length > 1 && (
+        <div className="mt-6 flex flex-wrap items-center gap-2 text-[12px]">
+          <span className="text-white/45">Account</span>
+          {accounts.data.map((a) => <button key={a.trader} onClick={() => choose(a.trader)} className={`rounded-md border px-2.5 py-1 tabular-nums transition-colors ${a.trader === trader ? "border-[var(--color-mint)]/50 bg-[var(--color-mint)]/10 text-[var(--color-mint)]" : "border-white/15 text-white/60 hover:border-white/30"}`}>{short(a.trader)}</button>)}
+        </div>
+      )}
+
+      {down && <Card className="mt-10 p-8"><h2 className="text-[20px] font-medium">Can&rsquo;t reach the account API</h2><p className="mt-2 max-w-[560px] text-[14px] text-white/60">This page reads your guard straight from chain state through a small read-only service. Start it with <code className="rounded bg-white/10 px-1.5 py-0.5 text-[13px]">node account-server.ts</code> in <code className="rounded bg-white/10 px-1.5 py-0.5 text-[13px]">services/phoenix</code> (expected at {API}).</p></Card>}
+      {empty && <Card className="mt-10 p-8"><h2 className="text-[20px] font-medium">No guarded account yet</h2><p className="mt-2 max-w-[560px] text-[14px] text-white/60">Nothing on this network has set up a guard. Once an account runs <code className="rounded bg-white/10 px-1.5 py-0.5 text-[13px]">init_limits</code>, it shows up here.</p></Card>}
+      {!v && !down && !empty && <div className="mt-10 grid gap-5 lg:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="glass h-[190px] animate-pulse rounded-2xl" />)}</div>}
+      {error && error !== "unreachable" && !v && <Card className="mt-10 p-8"><p className="text-[14px] text-[#ff9b9b]">{error}</p></Card>}
+
+      {v && <>
+      {v.state === "cooloff" && coolLeft !== null && (
+        <Reveal className="mt-8"><div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-danger)]/35 bg-[var(--color-danger)]/10 px-6 py-4">
+          <p className="text-[14px]"><span className="font-medium text-[#ff9b9b]">Cool-off running.</span> <span className="text-white/70">No new risk is accepted; reducing a position still works.</span></p>
+          <span className="text-[20px] font-semibold tabular-nums">{hms(coolLeft)}</span>
+        </div></Reveal>
+      )}
+      {v.liquidatable && <p className="mt-4 text-[13px] text-[#ff9b9b]">Phoenix reports this account as liquidatable right now.</p>}
+
       {/* status row */}
-      <div className="mt-10 grid gap-5 lg:grid-cols-[1.4fr_1fr_1fr]">
+      <div className="mt-8 grid gap-5 lg:grid-cols-[1.4fr_1fr_1fr]">
         <Reveal><Card className="p-7">
-          <div className="flex items-center justify-between"><span className="text-[13px] text-white/60">Loss used vs your budget</span><Tag tone={revoked ? "danger" : paused ? "mute" : "mint"}>{state}</Tag></div>
-          <div className="mt-4 flex items-baseline gap-2"><span className="text-[44px] font-semibold tabular-nums"><Count to={USED} decimals={2} prefix="$" /></span><span className="text-[16px] text-white/45">of ${BUDGET}.00 today</span></div>
-          <div className="mt-5 h-2.5 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full origin-left rounded-full bg-gradient-to-r from-[var(--color-mint-deep)] to-[var(--color-mint)]" initial={{ scaleX: 0 }} animate={{ scaleX: pct / 100 }} transition={{ duration: 1.4, ease, delay: 0.3 }} style={{ width: "100%" }} /></div>
-          <p className="mt-3 text-[12px] text-white/50">At 100% the program refuses new risk until the window rolls. Reducing a position is never blocked.</p>
+          <div className="flex items-center justify-between"><span className="text-[13px] text-white/60">Loss used vs your budget</span><Tag tone={tone}>{state}</Tag></div>
+          <div className="mt-4 flex items-baseline gap-2"><span className="text-[44px] font-semibold tabular-nums"><Count to={v.loss.usedUsd} decimals={2} prefix="$" /></span><span className="text-[16px] text-white/45">of ${v.loss.budgetUsd.toLocaleString("en-US", { maximumFractionDigits: v.loss.budgetUsd < 1 ? 6 : 2 })} this window</span></div>
+          <div className="mt-5 h-2.5 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full origin-left rounded-full bg-gradient-to-r from-[var(--color-mint-deep)] to-[var(--color-mint)]" initial={{ scaleX: 0 }} animate={{ scaleX: pct / 100 }} transition={{ duration: 1.2, ease }} style={{ width: "100%" }} /></div>
+          <p className="mt-3 text-[12px] text-white/50">{v.equityUsd === null ? "Live equity unavailable right now." : `Account equity $${v.equityUsd.toLocaleString("en-US", { maximumFractionDigits: 2 })}. `}{v.loss.windowOpen ? "At 100% the program refuses new risk until the window rolls. Reducing a position is never blocked." : "No window is running; it starts with the next order."}</p>
         </Card></Reveal>
-        <Reveal delay={0.08}><Card className="h-full p-7"><div className="text-[13px] text-white/60">Allowed today</div><div className="mt-4 text-[44px] font-semibold tabular-nums text-mint-grad"><Count to={37} /></div><div className="mt-1 text-[12px] text-white/50">orders passed all checks</div></Card></Reveal>
-        <Reveal delay={0.16}><Card className="h-full p-7"><div className="text-[13px] text-white/60">Refused today</div><div className="mt-4 text-[44px] font-semibold tabular-nums"><Count to={9} /></div><div className="mt-1 text-[12px] text-white/50">stopped before reaching the market</div></Card></Reveal>
+        <Reveal delay={0.08}><Card className="h-full p-7"><div className="text-[13px] text-white/60">Allowed</div><div className="mt-4 text-[44px] font-semibold tabular-nums text-mint-grad"><Count to={v.counters.allowed} /></div><div className="mt-1 text-[12px] text-white/50">orders passed all checks, all time</div></Card></Reveal>
+        <Reveal delay={0.16}><Card className="h-full p-7"><div className="text-[13px] text-white/60">Refused</div><div className="mt-4 text-[44px] font-semibold tabular-nums"><Count to={v.counters.refused} /></div><div className="mt-1 text-[12px] text-white/50">stopped before reaching the market, all time</div></Card></Reveal>
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[1.4fr_1fr]">
         {/* feed */}
         <Reveal><Card className="p-7">
           <div className="flex items-center justify-between"><h2 className="text-[20px] font-medium">Order feed</h2><span className="flex items-center gap-2 text-[11px] text-white/45"><span className="h-1.5 w-1.5 rounded-full bg-[var(--color-mint)]" />from guard events</span></div>
+          {v.feed.length === 0 ? <p className="mt-6 text-[14px] text-white/50">No guard events yet for this account.</p> : (
           <ul className="mt-5 divide-y divide-[var(--color-line)]">
-            {FEED.map((f, i) => (
-              <motion.li key={i} initial={{ opacity: 0, x: -14 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.5, ease, delay: i * 0.06 }} className="flex gap-4 py-4">
+            {v.feed.map((f, i) => (
+              <li key={`${f.ts}-${i}`} className="flex gap-4 py-4">
                 <span className={`mt-0.5 flex h-7 w-7 flex-none items-center justify-center rounded-full text-[13px] ${f.ok ? "bg-[var(--color-mint)]/15 text-[var(--color-mint)]" : "bg-[var(--color-danger)]/15 text-[var(--color-danger)]"}`}>{f.ok ? "✓" : "✕"}</span>
-                <div className="min-w-0 flex-1"><div className="text-[14.5px]">{f.text}</div><div className={`mt-0.5 text-[12.5px] ${f.ok ? "text-white/50" : "text-[#ff9b9b]"}`}>{f.note}</div></div>
-                <span className="flex-none text-[11px] tabular-nums text-white/35">{f.t}</span>
-              </motion.li>
+                <div className="min-w-0 flex-1"><div className="text-[14.5px]">{f.text}</div>{f.note && <div className={`mt-0.5 text-[12.5px] ${f.ok ? "text-white/50" : "text-[#ff9b9b]"}`}>{f.note}</div>}</div>
+                <span className="flex-none text-[11px] tabular-nums text-white/35">{clock(f.ts)}</span>
+              </li>
             ))}
-          </ul>
+          </ul>)}
         </Card></Reveal>
 
         <div className="flex flex-col gap-5">
           {/* limits */}
           <Reveal delay={0.06}><Card className="p-7">
             <h2 className="text-[20px] font-medium">Limits</h2>
-            <dl className="mt-4 divide-y divide-[var(--color-line)] text-[14px]">{LIMITS.map(([k, v]) => <div key={k} className="flex justify-between py-2.5"><dt className="text-white/55">{k}</dt><dd className="font-medium">{v}</dd></div>)}</dl>
+            <dl className="mt-4 divide-y divide-[var(--color-line)] text-[14px]">{v.limits.map(([k, val]) => <div key={k} className="flex justify-between gap-4 py-2.5"><dt className="text-white/55">{k}</dt><dd className="text-right font-medium">{val}</dd></div>)}</dl>
             <p className="mt-3 text-[12px] text-white/45">Tightening is instant. Loosening waits.</p>
           </Card></Reveal>
           {/* pending */}
           <Reveal delay={0.12}><Card className="p-7">
-            <div className="flex items-center justify-between"><h2 className="text-[20px] font-medium">Pending loosening</h2><Tag tone="mute">Queued</Tag></div>
-            <p className="mt-4 text-[14px]">Max leverage <span className="text-white/50">5.0×</span> → <span className="font-medium">8.0×</span></p>
-            <div className="mt-3 flex items-baseline gap-3"><span className="text-[34px] font-semibold tabular-nums text-mint-grad">{countdown}</span><span className="text-[12px] text-white/50">until it can be applied</span></div>
-            <p className="mt-2 text-[12px] leading-snug text-white/45">Cancel it any time before then. This is what stops a hijacked key from quietly raising your risk.</p>
+            <div className="flex items-center justify-between"><h2 className="text-[20px] font-medium">Pending loosening</h2><Tag tone="mute">{v.pending ? (v.pending.ready ? "Ready" : "Queued") : "None"}</Tag></div>
+            {v.pending ? <>
+              <p className="mt-4 text-[14px]">{v.pending.label} <span className="text-white/50">{v.pending.from}</span> → <span className="font-medium">{v.pending.to}</span></p>
+              {v.pending.ready ? <p className="mt-3 text-[14px] text-mint-grad">The wait is over: it can be applied now.</p>
+                : <div className="mt-3 flex items-baseline gap-3"><span className="text-[34px] font-semibold tabular-nums text-mint-grad">{pendingLeft === null ? "—" : hms(pendingLeft)}</span><span className="text-[12px] text-white/50">until it can be applied</span></div>}
+              <p className="mt-2 text-[12px] leading-snug text-white/45">Cancel it any time before then. This is what stops a hijacked key from quietly raising your risk.</p>
+            </> : <p className="mt-4 text-[14px] text-white/55">Nothing is waiting. Any loosening you queue shows up here with its countdown.</p>}
           </Card></Reveal>
         </div>
       </div>
@@ -98,24 +122,21 @@ export default function Account() {
       {/* escape hatch */}
       <Reveal className="mt-5"><Card className="grid gap-8 p-7 lg:grid-cols-[1.2fr_1fr] lg:p-9">
         <div>
-          <div className="flex items-center gap-3"><h2 className="text-[24px] font-medium">Escape hatch</h2><Tag tone={escape ? "mint" : "mute"}>{escape ? "On" : "Off"}</Tag></div>
+          <div className="flex items-center gap-3"><h2 className="text-[24px] font-medium">Escape hatch</h2><Tag tone={v.escape ? "mint" : "mute"}>{v.escape ? "On" : "Off"}</Tag></div>
           <p className="mt-3 max-w-[520px] text-[14.5px] leading-relaxed text-white/65">If the venue&rsquo;s admin keys change in a way that puts your funds at risk, a keeper moves your collateral to your pre-registered home wallet in the same transaction, and pauses your guard. It can&rsquo;t send it anywhere else.</p>
-          <button role="switch" aria-checked={escape} onClick={() => setEscape(!escape)} className="mt-6 flex items-center gap-3 text-[14px]">
-            <span className={`relative h-6 w-11 rounded-full transition-colors duration-300 ${escape ? "bg-[var(--color-mint)]" : "bg-white/20"}`}><motion.span className="absolute top-0.5 h-5 w-5 rounded-full bg-white" animate={{ left: escape ? 22 : 2 }} transition={{ type: "spring", stiffness: 600, damping: 38 }} /></span>
-            Escape hatch {escape ? "enabled" : "disabled"}
-          </button>
+          {!v.escape && <p className="mt-4 text-[13px] text-white/50">This account hasn&rsquo;t opted in. Switching it on needs your wallet.</p>}
         </div>
-        <dl className="divide-y divide-[var(--color-line)] self-center text-[14px]">
-          {[["Home wallet", "7xKe…f3Qa"], ["Changing it", "24 h minimum wait"], ["Watching", "Phoenix upgrade authority"], ["Last signal", "None"]].map(([k, v]) => <div key={k} className="flex justify-between py-3"><dt className="text-white/55">{k}</dt><dd className="font-medium">{v}</dd></div>)}
-        </dl>
+        {v.escape ? <dl className="divide-y divide-[var(--color-line)] self-center text-[14px]">
+          {([["Home wallet", short(v.escape.home)], ["Changing it", `${Math.round(v.escape.homeDelaySecs / 3600)} h minimum wait`], ["Queued change", v.escape.pendingHome ? `${short(v.escape.pendingHome)}` : "None"]] as const).map(([k, val]) => <div key={k} className="flex justify-between py-3"><dt className="text-white/55">{k}</dt><dd className="font-medium">{val}</dd></div>)}
+        </dl> : <div />}
       </Card></Reveal>
-      <p className="mt-8 text-[12px] text-white/35">Demo data. Buttons update this page only; no transaction is signed or sent in this build.</p>
+      <p className="mt-8 text-[12px] text-white/35">Live from {API.replace(/^https?:\/\//, "")}, refreshed every few seconds. The buttons above need a connected wallet to sign; none is connected in this build, so nothing is sent.</p>
+      </>}
 
-      <Confirm open={modal === "stop"} title={paused ? "Resume your guard?" : "Stop all activity?"} action={paused ? "Resume" : "Stop all"}
-        body={paused ? "Your agents and copy links can place orders again, within your limits." : "Pauses your guard and stops copying. Existing positions stay open and can still be reduced."}
-        onClose={() => setModal(null)} onConfirm={() => { setPaused(!paused); setModal(null); }} />
-      <Confirm open={modal === "revoke"} title="Revoke the guard?" action="Revoke"
-        body="Takes your Phoenix account back from the guard. Agents and copy links stop working until you set it up again." onClose={() => setModal(null)} onConfirm={() => { setRevoked(true); setModal(null); }} />
+      <Confirm open={modal === "stop"} title={v?.state === "paused" ? "Resume your guard?" : "Stop all activity?"} action="Connect wallet"
+        body="This changes your account on chain, so it must be signed by your wallet. Wallet connection is the next piece; until then this page is read-only." onClose={() => setModal(null)} onConfirm={() => setModal(null)} />
+      <Confirm open={modal === "revoke"} title="Revoke the guard?" action="Connect wallet"
+        body="Revoking takes your Phoenix account back from the guard, so it must be signed by your wallet. Wallet connection is the next piece; until then this page is read-only." onClose={() => setModal(null)} onConfirm={() => setModal(null)} />
     </div>
   );
 }
