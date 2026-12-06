@@ -1360,6 +1360,7 @@ dependencies = [
  "sha2 0.10.9",
  "sha2-const-stable",
  "solana-clock",
+ "solana-compute-budget",
  "solana-compute-budget-interface",
  "solana-instruction",
  "solana-pubkey 4.2.0",
