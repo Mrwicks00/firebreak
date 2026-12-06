@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { decodeBase58, encodeBase58, fromHex, toHex } from "../lib/base58.ts";
 import { decodeEvent, eventsFromLogs } from "../lib/events.ts";
 import {
-  initLimitsData, registerCallerData, escapeEnableData, escapeDepositData, escapeWithdrawData, homeQueueData,
+  initLimitsData, registerCallerData, escapeEnableData, escapeDepositData, escapeWithdrawData, homeQueueData, triggerCooloffData,
   IX, Side, SelfTrade, followData, guardPdas, limitOrderData, marketOrderData, registerOperatorData,
 } from "../lib/ix.ts";
 
@@ -46,6 +46,7 @@ test("every event decodes to the values the Rust side encoded", () => {
   assert.deepEqual(d("escape_enabled"), { type: "EscapeEnabled", trader: k(1), owner: k(2), home: k(6), homeDelaySecs: 86_400, ts: 14n });
   assert.deepEqual(d("escape_exit"), { type: "EscapeExit", trader: k(1), signer: k(2), amount: 5_000_000n, homeToken: k(7), byKeeper: true, ts: 15n });
   assert.deepEqual(d("escape_refused"), { type: "EscapeRefused", trader: k(1), signer: k(2), code: 8002, ts: 16n });
+  assert.deepEqual(d("cooloff_started"), { type: "CoolOffStarted", trader: k(1), untilTs: 19n, reason: 1, ts: 20n });
   assert.deepEqual(d("home_change"), { type: "HomeChange", trader: k(1), kind: 0, home: k(6), readyTs: 17n, ts: 18n });
 });
 
@@ -111,4 +112,5 @@ test("escape instruction data matches the Rust encoding", () => {
   assert.equal(toHex(escapeDepositData(7n, 2, 3)), g.ix.escape_deposit);
   assert.equal(toHex(escapeWithdrawData(5_000_000n, 2, 3)), g.ix.escape_withdraw);
   assert.equal(toHex(homeQueueData(k(6))), g.ix.escape_home_queue);
+  assert.equal(toHex(triggerCooloffData(2, 3)), g.ix.trigger_cooloff);
 });

@@ -20,6 +20,7 @@ pub const TAG_ESCAPE_ENABLED: u8 = 11;
 pub const TAG_ESCAPE_EXIT: u8 = 12;
 pub const TAG_ESCAPE_REFUSED: u8 = 13;
 pub const TAG_HOME_CHANGE: u8 = 14;
+pub const TAG_COOLOFF_STARTED: u8 = 15;
 
 #[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct OrderAllowed {
@@ -138,6 +139,15 @@ pub struct HomeChange {
     pub kind: u8,
     pub home: Key,
     pub ready_ts: i64,
+    pub ts: i64,
+}
+
+/// `reason`: 0 loss budget breached, 1 account liquidatable.
+#[derive(Debug, Clone, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct CoolOffStarted {
+    pub trader: Key,
+    pub until_ts: i64,
+    pub reason: u8,
     pub ts: i64,
 }
 

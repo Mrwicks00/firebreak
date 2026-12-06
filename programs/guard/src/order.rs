@@ -129,6 +129,7 @@ pub fn run_guarded(
         mark_ticks: 0,
         mark_slot: 0,
         slot,
+        now,
         equity: 0,
         caller_max_notional: auth.caller_max_notional,
         session_closed: ctx.session_closed(asset_id)?,

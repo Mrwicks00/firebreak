@@ -26,6 +26,8 @@ pub struct PreTrade {
     pub mark_ticks: u64,
     pub mark_slot: u64,
     pub slot: u64,
+    /// Unix time of the transaction (cool-off).
+    pub now: i64,
     /// Account equity (Hawkeye effective collateral) after the window has been rolled.
     pub equity: i64,
     /// Caller's own notional cap; 0 = none beyond the owner's.
@@ -81,8 +83,7 @@ pub fn pre_mark(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     Ok(())
 }
 
-/// Stage 3, needs equity: loss budget (6), then weekend (7). Cool-off (8) is inserted after it
-/// in section 9.
+/// Stage 3, needs equity: loss budget (6), then weekend (7), then cool-off (8).
 pub fn pre_loss(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     if (i.equity as i128) < (l.window_start_equity as i128) - (l.daily_loss_budget_quote as i128) {
         return Err(GuardError::LossBudgetHit);
@@ -96,6 +97,10 @@ pub fn pre_loss(l: &Limits, i: &PreTrade) -> Result<(), GuardError> {
     // 7. weekend mode 1: no risk-increasing orders while Phoenix has the session closed.
     if i.session_closed && l.weekend_mode == WEEKEND_BLOCK {
         return Err(GuardError::WeekendRiskBlocked);
+    }
+    // 8. cool-off: after a trigger (`trigger_cooloff`) no risk-increasing order until it ends.
+    if l.cooloff_until_ts != 0 && i.now < l.cooloff_until_ts {
+        return Err(GuardError::CoolOffActive);
     }
     Ok(())
 }
@@ -131,6 +136,29 @@ pub fn post_trade(l: &Limits, position_value: i64, equity: i64, session_closed: 
         return Err(GuardError::OverLeverage);
     }
     Ok(())
+}
+
+/// Why a cool-off started (event `CoolOffStarted.reason`).
+pub const COOLOFF_LOSS_BUDGET: u8 = 0;
+pub const COOLOFF_LIQUIDATABLE: u8 = 1;
+
+/// Cool-off trigger, decided only from facts the program can verify on-chain right now: the
+/// account is liquidatable, or equity is below the open loss window's budget. A liquidation that
+/// already happened cannot be proven on-chain, so it is not a trigger (docs/09). Returns the new
+/// `cooloff_until_ts` and the reason; `None` when the module is off or nothing warrants it.
+pub fn cooloff_trigger(l: &Limits, equity: i64, liquidatable: bool, now: i64) -> Option<(i64, u8)> {
+    if l.cooloff_after_liq_secs == 0 {
+        return None;
+    }
+    let reason = if liquidatable {
+        COOLOFF_LIQUIDATABLE
+    } else if !window_expired(l, now) && (equity as i128) < (l.window_start_equity as i128) - (l.daily_loss_budget_quote as i128) {
+        COOLOFF_LOSS_BUDGET
+    } else {
+        return None;
+    };
+    // Never shortens an active cool-off.
+    Some((l.cooloff_until_ts.max(now.saturating_add(l.cooloff_after_liq_secs as i64)), reason))
 }
 
 /// True when the loss window is unset or has run its course.

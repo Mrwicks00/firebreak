@@ -433,3 +433,22 @@ fn no_instruction_can_make_the_exit_pda_sign_for_a_foreign_program() {
     assert!(r.is_err());
     let _ = SPL;
 }
+
+// ---------- the owner cannot bypass the guard on an exit-authority account ----------
+
+#[test]
+fn owner_cannot_trade_phoenix_directly_once_the_account_is_an_exit_authority_account() {
+    use phoenix_rise::ix::types::Side;
+    let Some(mut e) = exit_env() else { return };
+    e.init_and_enable();
+    // control: an ordinary account's owner can trade Phoenix directly, so the refusal below means something
+    let control = e.ctx.actor("taker1");
+    let ix = e.ctx.market_order(&control, "BTC", Side::Bid, 0.001, 101_000.0).expect("build control order");
+    e.ctx.try_send_instructions_with_metadata(vec![ix.into()], "payer").expect("control: direct owner order works on a normal account");
+    // the exit-authority account: the owner's own signature is not accepted by Phoenix any more
+    let actor = e.ctx.actor("taker0");
+    let ix = e.ctx.market_order(&actor, "BTC", Side::Bid, 0.001, 101_000.0).expect("build order");
+    let r = e.ctx.try_send_instructions_with_metadata(vec![ix.into()], "payer");
+    assert!(r.is_err(), "Phoenix must refuse a direct order signed by the owner: the authority is the exit PDA");
+    assert_eq!(e.token_amount(&e.vault), 0);
+}

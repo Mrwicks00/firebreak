@@ -31,6 +31,7 @@ export const GUARD_ERRORS: GuardErrorInfo[] = [
   E(6012, "BadGuardPda", "The guard account passed does not belong to this trader account."),
   E(6013, "MarkPriceStale", "The market price is too old to check the order against, so it was refused.", true),
   E(6014, "LoosenDelayTooShort", "Following needs a loosen delay of at least 72 hours on this account."),
+  E(6015, "CoolOffNotWarranted", "A cool-off can only start when the account breached its loss budget or is liquidatable."),
   E(7001, "CopyMaxLossHit", "This copy relationship reached its maximum loss; copying is stopped."),
   E(7002, "CopyLinkInactive", "There is no active copy link for this order."),
   E(7003, "CopyBuilderMissing", "The leader's fee accounts were missing, so the copy order was refused."),

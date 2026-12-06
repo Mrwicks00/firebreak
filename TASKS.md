@@ -60,7 +60,7 @@
 - [ ] Before any public deploy: replace the dev program id and freeze the upgrade authority (`verify-immutable.ts` must say FROZEN).
 
 ## 9. Optional modules
-- [ ] Cool-off mode after liquidation / loss budget (+ smart-account owner blocks direct trades).
+- [x] Cool-off mode: `trigger_cooloff` (verified triggers only) + check 8 (6010); owner bypass closed for exit-authority accounts (tested with a control).
 - [ ] Pyth cross-check for closed-session stock entries.
 - [ ] World event-risk mode (read World markets; tighten leverage before events).
 - [ ] Venue adapter trait (Velocity next).

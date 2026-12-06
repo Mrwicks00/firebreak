@@ -29,6 +29,7 @@ export const IX = {
   ESCAPE_HOME_QUEUE: 21,
   ESCAPE_HOME_APPLY: 22,
   ESCAPE_HOME_CANCEL: 23,
+  TRIGGER_COOLOFF: 24,
 } as const;
 
 export const ROLE = { Agent: 0, Operator: 1, CopyEngine: 2, Keeper: 3 } as const;
@@ -364,3 +365,6 @@ export function escapeWithdrawInstruction(
     data: escapeWithdrawData(p.amount, x.globalTraderIndex.length, x.activeTraderBuffer.length),
   };
 }
+
+/** `trigger_cooloff` (anyone): same accounts as `snapshot_equity`; only warranted triggers succeed (else 6015). */
+export const triggerCooloffData = (gti: number, atb: number): Uint8Array => new Writer().u8(IX.TRIGGER_COOLOFF).u8(gti).u8(atb).finish();

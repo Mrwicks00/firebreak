@@ -35,6 +35,7 @@ fn render() -> String {
         ("escape_exit", events::encode(TAG_ESCAPE_EXIT, &EscapeExit { trader: k(1), signer: k(2), amount: 5_000_000, home_token: k(7), by_keeper: true, ts: 15 })),
         ("escape_refused", events::encode(TAG_ESCAPE_REFUSED, &EscapeRefused { trader: k(1), signer: k(2), code: 8002, ts: 16 })),
         ("home_change", events::encode(TAG_HOME_CHANGE, &HomeChange { trader: k(1), kind: 0, home: k(6), ready_ts: 17, ts: 18 })),
+        ("cooloff_started", events::encode(TAG_COOLOFF_STARTED, &CoolOffStarted { trader: k(1), until_ts: 19, reason: 1, ts: 20 })),
     ];
     let market = guarded_market_order::Params {
         side: Side::Ask,
@@ -86,6 +87,7 @@ fn render() -> String {
         ("escape_enable", market_tag(guard::ix::ESCAPE_ENABLE, &to_vec(&guard::ix::escape_enable::Params { home: k(6), home_delay_secs: 86_400 }).unwrap())),
         ("escape_deposit", market_tag(guard::ix::ESCAPE_DEPOSIT, &to_vec(&guard::ix::escape_deposit::Params { amount: 7, global_trader_index_count: 2, active_trader_buffer_count: 3 }).unwrap())),
         ("escape_withdraw", market_tag(guard::ix::ESCAPE_WITHDRAW, &to_vec(&guard::ix::escape_withdraw::Params { amount: 5_000_000, global_trader_index_count: 2, active_trader_buffer_count: 3 }).unwrap())),
+        ("trigger_cooloff", market_tag(guard::ix::TRIGGER_COOLOFF, &to_vec(&guard::ix::trigger_cooloff::Params { global_trader_index_count: 2, active_trader_buffer_count: 3 }).unwrap())),
         ("escape_home_queue", market_tag(guard::ix::ESCAPE_HOME_QUEUE, &to_vec(&guard::ix::escape_home_queue::Params { new_home: k(6) }).unwrap())),
     ];
     let phoenix: Pubkey = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih".parse().unwrap();

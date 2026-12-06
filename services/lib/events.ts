@@ -17,6 +17,7 @@ export const EVENT_TAGS = {
   EscapeExit: 12,
   EscapeRefused: 13,
   HomeChange: 14,
+  CoolOffStarted: 15,
 } as const;
 
 export type GuardEvent =
@@ -44,7 +45,9 @@ export type GuardEvent =
   | { type: "EscapeExit"; trader: string; signer: string; amount: bigint; homeToken: string; byKeeper: boolean; ts: bigint }
   | { type: "EscapeRefused"; trader: string; signer: string; code: number; ts: bigint }
   /** kind: 0 queued, 1 applied, 2 cancelled */
-  | { type: "HomeChange"; trader: string; kind: number; home: string; readyTs: bigint; ts: bigint };
+  | { type: "HomeChange"; trader: string; kind: number; home: string; readyTs: bigint; ts: bigint }
+  /** reason: 0 loss budget breached, 1 account liquidatable */
+  | { type: "CoolOffStarted"; trader: string; untilTs: bigint; reason: number; ts: bigint };
 
 export function decodeEvent(data: Uint8Array): GuardEvent {
   const r = new Reader(data);
@@ -103,6 +106,9 @@ export function decodeEvent(data: Uint8Array): GuardEvent {
       break;
     case 14:
       ev = { type: "HomeChange", trader: key(), kind: r.u8(), home: key(), readyTs: r.i64(), ts: r.i64() };
+      break;
+    case 15:
+      ev = { type: "CoolOffStarted", trader: key(), untilTs: r.i64(), reason: r.u8(), ts: r.i64() };
       break;
     default:
       throw new Error(`unknown guard event tag ${tag}`);

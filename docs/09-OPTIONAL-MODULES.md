@@ -8,7 +8,9 @@
 ## B. Cool-off (tilt) mode
 - Problem: retail re-enters right after liquidation (one wallet: 28 liquidations, 7 re-entries within an hour — claimed).
 - Rule: after a liquidation on the account or the daily loss budget hit, refuse risk-increasing orders for `cooloff_after_liq_secs` (default 24h). Loosening is delayed 72h.
-- Known gap: the owner can still trade directly with the owner key. Fix = smart-account owner (same as escape hatch) whose policy blocks direct trades during cool-off.
+- Built (section 9): `trigger_cooloff` (anyone) + check 8 (6010). Triggers are only what the program can verify on-chain: account liquidatable now (Hawkeye `is_liquidatable`), or equity below the open loss window's budget. Not a trigger: a past liquidation (unprovable on-chain; a claimed one would be a griefing lever), a stale window. A keeper/indexer calls `trigger_cooloff` when it sees either condition; a stranger calling it early just gets 6015.
+- Known gap, closed for opted-in accounts: the owner can trade Phoenix directly with the owner key. On an exit-authority account (docs/08) the authority is the exit PDA, Phoenix refuses the owner's direct order (tested with a control), so the cool-off binds the owner too. Ordinary accounts keep the gap.
+- Honest limit: with a loss budget of 0 or tiny, ordinary fill slippage can breach it; the owner chooses the budget.
 
 ## C. Venue adapters
 - Put the order/margin calls behind a `Venue` trait so the same limits work on Velocity (Drift v2 fork, open source) and other CPI-able perps. Phoenix first; adapters later.

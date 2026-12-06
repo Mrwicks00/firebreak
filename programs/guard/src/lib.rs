@@ -58,6 +58,7 @@ pub fn process_instruction(
         ix::PAUSE => ix::pause::process(accounts, data),
         ix::UNPAUSE => ix::unpause::process(accounts, data),
         ix::REVOKE => ix::revoke::process(accounts, data),
+        ix::TRIGGER_COOLOFF => ix::trigger_cooloff::process(accounts, data),
         ix::ESCAPE_ENABLE => ix::escape_enable::process(accounts, data),
         ix::ESCAPE_DEPOSIT => ix::escape_deposit::process(accounts, data),
         ix::ESCAPE_WITHDRAW => ix::escape_withdraw::process(accounts, data),

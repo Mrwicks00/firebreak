@@ -308,6 +308,15 @@ pub fn snapshot_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, payer: &
     )
 }
 
+pub fn trigger_cooloff_ix(ctx: &SdkLocalnetContext, actor: &str, symbol: &str, payer: &Pubkey) -> Instruction {
+    use guard::ix::trigger_cooloff;
+    let (g, a) = counts(ctx);
+    ixn(
+        order_accounts(ctx, actor, symbol, payer),
+        data(ix::TRIGGER_COOLOFF, &trigger_cooloff::Params { global_trader_index_count: g, active_trader_buffer_count: a }),
+    )
+}
+
 /// Asset id and tick size of a fixture market, read from its orderbook account.
 pub fn market_info(ctx: &SdkLocalnetContext, symbol: &str) -> (u64, u64) {
     use phoenix_rise::accounts::orderbook::Orderbook;

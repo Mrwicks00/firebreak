@@ -64,6 +64,7 @@ struct Operator { authority: Pubkey, builder_code: Pubkey, fee_bps: u16, name: [
 | `escape_enable` (18) | owner | opt in: bind exit PDA + home wallet (delay >= 24h), delegate Phoenix position authority to the guard PDA |
 | `escape_deposit` (19) | owner | vault token account -> Phoenix deposit, signed by the exit PDA |
 | `escape_withdraw` (20) | owner or keeper (role 3) | Phoenix withdraw to the vault, forwarded to `home`'s token account in the same tx (8001 / 8002); keeper path also pauses |
+| `trigger_cooloff` (24) | anyone | start the cool-off when Hawkeye shows the account liquidatable or equity below the open loss window's budget (6015 otherwise); never shortens a running one |
 | `escape_home_queue` (21) / `escape_home_apply` (22) / `escape_home_cancel` (23) | owner / anyone (after delay, 8003) / owner | delayed home-wallet change |
 
 ## Section 3 implementation notes (2026-12-05)
@@ -109,6 +110,7 @@ Risk-reducing orders (reduce-only, cancels) skip 3–8.
 | 6012 | BadGuardPda |
 | 6013 | MarkPriceStale (mark older than `MAX_MARK_AGE_SLOTS`, so the band cannot be verified) |
 | 6014 | LoosenDelayTooShort (`follow` needs the follower's loosen delay >= 72h) |
+| 6015 | CoolOffNotWarranted (`trigger_cooloff` when the module is off or no verified trigger) |
 | 7001 | CopyMaxLossHit |
 | 7002 | CopyLinkInactive |
 | 7003 | CopyBuilderMissing (link carries a leader fee but the order has no Flight builder accounts) |
@@ -159,3 +161,8 @@ Operator/copy orders go through Flight builder accounts (see `close-position-and
 - `init_limits` accepts the signer's own exit PDA as the trader authority (otherwise an exit-authority trader could never get limits).
 - `run_guarded` refuses a keeper with 6002 right after authorization; reduce-only and cancel stay open to any registered caller as before.
 - The escape instructions need the Phoenix account tail with explicit counts (`global_trader_index_count`, `active_trader_buffer_count`) like the order path.
+
+### Section 9 implementation notes: cool-off (docs/09 B)
+- Check 8 (after weekend) in `pre_loss`: `cooloff_until_ts != 0 && now < cooloff_until_ts` -> 6010. `PreTrade` gained `now`. Reduce-only and cancels skip it like every other risk check.
+- Event tag 15 `CoolOffStarted { trader, until_ts, reason (0 loss budget, 1 liquidatable), ts }`; instruction tag 24.
+- A refused order reverts, so it cannot record a cool-off itself; `trigger_cooloff` is the separate, permissionless write. It fires only on what the program reads from Hawkeye: `is_liquidatable`, or equity below the *open* window's budget (a stale window never triggers). A liquidation that already happened is not provable on-chain, so it is not a trigger.

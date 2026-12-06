@@ -35,6 +35,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
             mark_ticks: bbo.mark_price_ticks,
             mark_slot: bbo.mark_price_last_updated_slot,
             slot,
+            now,
             equity: 0,
             caller_max_notional: 0,
             session_closed: ctx.session_closed(asset_id)?,

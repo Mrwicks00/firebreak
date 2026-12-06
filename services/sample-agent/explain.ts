@@ -18,6 +18,7 @@ const NEXT_STEP: Record<number, string> = {
   6012: "Pass the guard account that belongs to this trader account.",
   6013: "Try again when the market price is fresh; the oracle was stale.",
   6014: "The owner raises the loosen delay to at least 72 hours first, then follows.",
+  6015: "Nothing to do: the cool-off starts only after a verified loss-budget breach or when the account is liquidatable.",
   7001: "Copying stopped because this follow reached its maximum loss; unfollow and follow again to reset the baseline.",
   7002: "Follow the leader first (or check the link was not closed).",
   7003: "The leader's fee accounts must be attached to copied orders; the copy service needs to be fixed.",
@@ -102,6 +103,18 @@ export function explainEvent(ev: GuardEvent, marketNames: Record<string, string>
       return `Loss window reset at equity ${ev.equity}.`;
     case "OperatorRegistered":
       return `An operator registered with a ${ev.feeBps / 100}% fee.`;
+    case "CoolOffStarted":
+      return `Cool-off started (${ev.reason === 0 ? "loss budget breached" : "account liquidatable"}): no new risk until ${ev.untilTs}.`;
+    case "EscapeEnabled":
+      return `Escape hatch switched on; exits go only to the home wallet ${ev.home}.`;
+    case "EscapeExit":
+      return `${ev.byKeeper ? "The keeper" : "The owner"} moved ${ev.amount} collateral lots to the home wallet.`;
+    case "EscapeRefused": {
+      const e = guardError(ev.code);
+      return `Escape request refused: ${e ? `${e.name} - ${e.explain}` : `error ${ev.code}`}`;
+    }
+    case "HomeChange":
+      return ["Home wallet change queued", "Home wallet change applied", "Home wallet change cancelled"][ev.kind] + ".";
   }
 }
 

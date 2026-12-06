@@ -22,6 +22,7 @@ pub mod remove_caller;
 pub mod revoke;
 pub mod snapshot_equity;
 pub mod tighten_limits;
+pub mod trigger_cooloff;
 pub mod unfollow;
 pub mod unpause;
 
@@ -49,6 +50,7 @@ pub const ESCAPE_WITHDRAW: u8 = 20;
 pub const ESCAPE_HOME_QUEUE: u8 = 21;
 pub const ESCAPE_HOME_APPLY: u8 = 22;
 pub const ESCAPE_HOME_CANCEL: u8 = 23;
+pub const TRIGGER_COOLOFF: u8 = 24;
 
 use borsh::BorshDeserialize;
 use pinocchio::msg;

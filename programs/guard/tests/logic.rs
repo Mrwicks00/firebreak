@@ -39,6 +39,7 @@ fn limits() -> Limits {
 
 fn pre() -> PreTrade {
     PreTrade {
+        now: 1_800_000_000,
         asset_id: 0,
         base_lots: 10,
         price_ticks: Some(100_000),
