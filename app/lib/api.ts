@@ -97,4 +97,9 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
 }
 export interface WalletStatus { wallet: string; trader: string; registered: boolean; collateralUsd: number | null; guard: boolean; engineAllowed: boolean; solLamports: number }
 
-export interface FollowingRow { leader: string; name: string | null; sizePct: number; maxLossUsd: number; feeBps: number; sinceTs: number }
+/** The copy's own box (null/absent = a copy that shares the main account). Dollar amounts; times are chain-clock seconds. */
+export interface BoxView {
+  child: string; index: number; fundedUsd: number; pendingTopUpUsd: number; topUpReadyTs: number;
+  equityUsd: number | null; liquidatable: boolean; hasPosition: boolean | null;
+}
+export interface FollowingRow { leader: string; name: string | null; sizePct: number; maxLossUsd: number; feeBps: number; sinceTs: number; box?: BoxView | null }

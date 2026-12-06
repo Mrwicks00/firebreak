@@ -44,10 +44,10 @@ export function Phone() {
       <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-b from-[#06130f] to-black px-4 pb-5 pt-9">
         <div className="absolute left-1/2 top-2.5 h-5 w-20 -translate-x-1/2 rounded-full bg-black ring-1 ring-white/10" />
         <div className="flex items-center justify-between text-[11px]"><span className="font-semibold">Firebreak</span><span className="rounded-md bg-[var(--color-mint)] px-2 py-1 font-semibold text-[var(--color-ink)]">Follow</span></div>
-        <h4 className="mt-5 text-[26px] font-medium leading-none text-mint-grad">Max loss</h4>
-        <p className="mt-2 text-[11px] leading-snug text-white/65">The most you can lose following a leader. The program stops copying when you hit it.</p>
+        <h4 className="mt-5 text-[26px] font-medium leading-none text-mint-grad">Its own box</h4>
+        <p className="mt-2 text-[11px] leading-snug text-white/65">Each copy gets a separate account with only the money you put in. Worst case: the box.</p>
         <div className="mt-5 text-[34px] font-semibold tabular-nums">${loss}</div>
-        <input aria-label="Max loss in dollars" type="range" min={10} max={500} step={5} value={loss} onChange={(e) => setLoss(+e.target.value)} className="fb-range mt-3" style={{ ["--fill" as string]: `${fill}%` }} />
+        <input aria-label="Dollars in the box" type="range" min={10} max={500} step={5} value={loss} onChange={(e) => setLoss(+e.target.value)} className="fb-range mt-3" style={{ ["--fill" as string]: `${fill}%` }} />
         <div className="mt-4 flex flex-wrap gap-1.5">
           {["BTC", "SOL", "Weekend mode on"].map((c) => <span key={c} className="rounded-md bg-white px-2 py-1 text-[10px] font-medium text-[var(--color-ink)]">{c}</span>)}
         </div>

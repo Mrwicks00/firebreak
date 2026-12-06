@@ -7,7 +7,8 @@ import { useWallet } from "@/lib/wallet";
 
 export type StageState = "todo" | "doing" | "done" | "error";
 export interface Stage { id: string; label: string; fork?: boolean; state: StageState; note?: string }
-export interface FollowChoice { maxLossUsd: number; sizeRatioBps: number; markets: string[]; weekendReduced: boolean }
+/** A copy runs in its own box: `boxUsd` is all it can use, and it copies exactly one market. */
+export interface FollowChoice { boxUsd: number; sizeRatioBps: number; market: string; weekendReduced: boolean }
 
 const FORK_DEPOSIT_USD = 1_000;
 const MIN_SOL = 5_000_000; // lamports a wallet needs to pay fees
@@ -48,13 +49,13 @@ export function useFollowFlow() {
       const needFunds = st.solLamports < MIN_SOL;
       const needAccount = !st.registered;
       const needActivation = !st.registered || st.collateralUsd === null;
-      const needDeposit = st.collateralUsd === null || st.collateralUsd < choice.maxLossUsd;
+      const needDeposit = st.collateralUsd === null || st.collateralUsd < choice.boxUsd;
       show([
         ...(needFunds ? [{ id: "funds", label: "Get free test funds", fork: true, state: "todo" as const }] : []),
         ...(needAccount ? [{ id: "account", label: "Create your Phoenix account", state: "todo" as const }] : []),
         ...(needActivation ? [{ id: "activate", label: "Activate the account", fork: true, state: "todo" as const }] : []),
         ...(needDeposit ? [{ id: "deposit", label: `Deposit $${FORK_DEPOSIT_USD.toLocaleString()} test USDC`, fork: true, state: "todo" as const }] : []),
-        { id: "follow", label: "Approve in your wallet: guard + follow", state: "todo" },
+        { id: "follow", label: `Approve in your wallet: open a $${choice.boxUsd} box and start copying`, state: "todo" },
       ]);
 
       if (needFunds) await step("funds", () => postJson("/api/fork/faucet", { wallet: me }));
@@ -67,8 +68,8 @@ export function useFollowFlow() {
       });
       await step("follow", async () => {
         const built = await postJson<Built>("/api/tx/build", {
-          action: "follow", wallet: me, leaderTrader: leader.trader, leaderOperator: leader.operator ?? undefined,
-          sizeRatioBps: choice.sizeRatioBps, maxLossUsd: choice.maxLossUsd, markets: choice.markets, weekendReduced: choice.weekendReduced,
+          action: "follow_box", wallet: me, leaderTrader: leader.trader, leaderOperator: leader.operator ?? undefined,
+          sizeRatioBps: choice.sizeRatioBps, boxUsd: choice.boxUsd, market: choice.market, weekendReduced: choice.weekendReduced,
         });
         await signAndSend(built.transactions);
       });

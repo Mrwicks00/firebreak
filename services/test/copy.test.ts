@@ -232,3 +232,31 @@ test("a failing position read for one link does not stop the pass", async () => 
   assert.equal(res[0].follower, k(2));
   assert.ok(logs.some((l) => l.includes("rpc down")));
 });
+
+// ---- isolated boxes (docs/14) ----
+test("a copy in a box trades the BOX, sized by the box's money, with the PARENT's link", async () => {
+  const BOX = k(7);
+  const store = new Store();
+  link(store); // F is the parent the link is keyed by
+  // the indexer learns the box from the IsolatedOpened event (it follows the Followed event in the same transaction)
+  store.addGuardEvent("s1", 0, 1, 1, { type: "IsolatedOpened", trader: BOX, parentTrader: F, leaderTrader: L, childSubaccountIndex: 1, fundedQuote: 50n, ts: 1n });
+  const sender = new DryRunSender();
+  // the parent holds 5000 and the box 500: the order must be sized from the 500
+  const eng = new CopyEngine(store, sender, equities({ [L]: 1_000n, [F]: 5_000n, [BOX]: 500n }), resolver(), { guardProgramId: GUARD, copyEngineKey: ENGINE, sleep: async () => {}, now: () => 5 });
+  const res = await eng.onLeaderFill(fill());
+  assert.deepEqual(res.map((r) => [r.status, r.lots]), [["sent", 10n]], "10 lots = 20 x 500 / 1000, not 20 x 5000 / 1000");
+  const ix = sender.sent[0];
+  assert.equal(ix.accounts[4].pubkey, guardPdas(GUARD).guard(BOX), "the box's guard PDA signs");
+  assert.equal(ix.accounts[5].pubkey, BOX, "the order targets the box");
+  assert.equal(ix.accounts.slice(-1)[0].pubkey, guardPdas(GUARD).copy(F, L), "the link stays keyed by the parent");
+  // a reduce goes to the box too
+  const r2 = await eng.onLeaderFill(fill({ signature: "sigB", isReduce: true }));
+  assert.equal(r2[0].status, "sent");
+  assert.equal(sender.sent[1].accounts[5].pubkey, BOX);
+  // an old link without a box is unchanged
+  const store2 = new Store();
+  link(store2);
+  const s2 = new DryRunSender();
+  await engineWith(store2, s2).onLeaderFill(fill());
+  assert.equal(s2.sent[0].accounts[5].pubkey, F);
+});

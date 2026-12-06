@@ -33,6 +33,10 @@ export const IX = {
   SET_PYTH: 25,
   APPLY_PYTH: 26,
   SET_EVENT_RISK: 27,
+  FOLLOW_ISOLATED: 28,
+  QUEUE_TOP_UP: 29,
+  APPLY_TOP_UP: 30,
+  UNFOLLOW_ISOLATED: 31,
 } as const;
 
 export const ROLE = { Agent: 0, Operator: 1, CopyEngine: 2, Keeper: 3, Event: 4 } as const;
@@ -284,6 +288,54 @@ export function followInstruction(
     programId,
     accounts,
     data: followData({ ...p, globalTraderIndexCount: mk.globalTraderIndex.length, activeTraderBufferCount: mk.activeTraderBuffer.length }),
+  };
+}
+
+/**
+ * `follow_isolated` (docs/14): the order-path layout for the CHILD box with the owner as the (writable) signer, then
+ * `[copy_link, system_program, parent, operator?]`. The link is keyed by the PARENT account.
+ */
+export function followIsolatedInstruction(
+  programId: string,
+  child: string,
+  parent: string,
+  owner: string,
+  mk: MarketAccounts,
+  p: Omit<FollowParams, "globalTraderIndexCount" | "activeTraderBufferCount">,
+): TxInstruction {
+  const pda = guardPdas(programId);
+  const accounts = orderAccounts(programId, child, owner, mk);
+  accounts[9] = m(owner, true, true);
+  accounts.push(m(pda.copy(parent, p.leaderTrader), true), m("11111111111111111111111111111111"), m(parent));
+  if (p.leaderOperator) accounts.push(m(pda.operator(p.leaderOperator)));
+  const data = followData({ ...p, globalTraderIndexCount: mk.globalTraderIndex.length, activeTraderBufferCount: mk.activeTraderBuffer.length });
+  data[0] = IX.FOLLOW_ISOLATED;
+  return { programId, accounts, data };
+}
+
+/** `queue_top_up` [owner (s), child limits, copy link (w)]: record money the wallet just moved into the box. */
+export function queueTopUpInstruction(programId: string, owner: string, child: string, parent: string, leader: string, amount: bigint): TxInstruction {
+  const pda = guardPdas(programId);
+  return {
+    programId,
+    accounts: [m(owner, false, true), m(pda.limits(child)), m(pda.copy(parent, leader), true)],
+    data: new Writer().u8(IX.QUEUE_TOP_UP).bytes(decodeBase58(leader)).u64(amount).finish(),
+  };
+}
+
+/** `apply_top_up` [copy link (w)]: anyone, after the owner's delay. */
+export function applyTopUpInstruction(programId: string, parent: string, leader: string): TxInstruction {
+  const pda = guardPdas(programId);
+  return { programId, accounts: [m(pda.copy(parent, leader), true)], data: new Writer().u8(IX.APPLY_TOP_UP).bytes(decodeBase58(leader)).finish() };
+}
+
+/** `unfollow_isolated` [owner (s,w), child limits, copy link (w)]. */
+export function unfollowIsolatedInstruction(programId: string, owner: string, child: string, parent: string, leader: string): TxInstruction {
+  const pda = guardPdas(programId);
+  return {
+    programId,
+    accounts: [m(owner, true, true), m(pda.limits(child)), m(pda.copy(parent, leader), true)],
+    data: new Writer().u8(IX.UNFOLLOW_ISOLATED).bytes(decodeBase58(leader)).finish(),
   };
 }
 

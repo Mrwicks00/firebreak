@@ -21,6 +21,8 @@ export interface AccountPorts {
   sync(): Promise<void>;
   /** Discover cards: tracked leaders ranked from indexed data. */
   leaders(): Promise<LeaderCard[]>;
+  /** The isolated box behind a copy link keyed by `parent`, or null for a cross-margin copy. Absent = no box reads. */
+  box?(parent: string, leader: string): Promise<BoxView | null>;
   /** Wallet transactions (unsigned builders + relay). Absent = those routes answer 404. */
   tx?: TxPorts;
 }
@@ -34,6 +36,9 @@ export type BuildRequest =
   | { action: "deposit"; wallet: string; amountUsd: number }
   | { action: "pause" | "resume"; wallet: string }
   | { action: "revoke"; wallet: string; unfollow: string[] }
+  | { action: "follow_box"; wallet: string; leaderTrader: string; leaderOperator?: string; sizeRatioBps: number; boxUsd: number; market: string; weekendReduced: boolean }
+  | { action: "box_top_up"; wallet: string; leaderTrader: string; amountUsd: number }
+  | { action: "box_stop"; wallet: string; leaderTrader: string }
   | { action: "follow"; wallet: string; leaderTrader: string; leaderOperator?: string; sizeRatioBps: number; maxLossUsd: number; markets: string[]; weekendReduced: boolean };
 export interface TxPorts {
   status(wallet: string): Promise<WalletStatus>;
@@ -64,6 +69,23 @@ export function parseBuildRequest(raw: unknown): BuildRequest {
     if (typeof r.amountUsd !== "number" || !(r.amountUsd > 0) || r.amountUsd > 100_000) throw bad("amountUsd must be between 0 and 100,000");
     return { action: "deposit", wallet, amountUsd: r.amountUsd };
   }
+  if (r.action === "follow_box") {
+    if (typeof r.leaderTrader !== "string" || !BASE58.test(r.leaderTrader)) throw bad("leaderTrader must be a base58 address");
+    if (r.leaderOperator !== undefined && r.leaderOperator !== "" && (typeof r.leaderOperator !== "string" || !BASE58.test(r.leaderOperator))) throw bad("leaderOperator must be a base58 address");
+    if (typeof r.sizeRatioBps !== "number" || !Number.isInteger(r.sizeRatioBps) || r.sizeRatioBps < 100 || r.sizeRatioBps > 20_000) throw bad("sizeRatioBps must be 100-20000");
+    if (typeof r.boxUsd !== "number" || !(r.boxUsd >= 5) || r.boxUsd > 100_000) throw bad("boxUsd must be 5-100,000");
+    if (typeof r.market !== "string" || !SYMBOL.test(r.market)) throw bad("a box copies exactly one market");
+    return { action: "follow_box", wallet, leaderTrader: r.leaderTrader, leaderOperator: (r.leaderOperator as string) || undefined, sizeRatioBps: r.sizeRatioBps, boxUsd: r.boxUsd, market: r.market, weekendReduced: r.weekendReduced === true };
+  }
+  if (r.action === "box_top_up") {
+    if (typeof r.leaderTrader !== "string" || !BASE58.test(r.leaderTrader)) throw bad("leaderTrader must be a base58 address");
+    if (typeof r.amountUsd !== "number" || !(r.amountUsd >= 1) || r.amountUsd > 100_000) throw bad("amountUsd must be 1-100,000");
+    return { action: "box_top_up", wallet, leaderTrader: r.leaderTrader, amountUsd: r.amountUsd };
+  }
+  if (r.action === "box_stop") {
+    if (typeof r.leaderTrader !== "string" || !BASE58.test(r.leaderTrader)) throw bad("leaderTrader must be a base58 address");
+    return { action: "box_stop", wallet, leaderTrader: r.leaderTrader };
+  }
   if (r.action === "follow") {
     if (typeof r.leaderTrader !== "string" || !BASE58.test(r.leaderTrader)) throw bad("leaderTrader must be a base58 address");
     if (r.leaderOperator !== undefined && r.leaderOperator !== "" && (typeof r.leaderOperator !== "string" || !BASE58.test(r.leaderOperator))) throw bad("leaderOperator must be a base58 address");
@@ -88,7 +110,12 @@ async function readBody(req: import("node:http").IncomingMessage, limit = 16_384
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
-export interface FollowingRow { leader: string; name: string | null; sizePct: number; maxLossUsd: number; feeBps: number; sinceTs: number }
+/** What a copy's own box looks like right now, read from chain (null = a cross-margin copy). */
+export interface BoxView {
+  child: string; index: number; fundedUsd: number; pendingTopUpUsd: number; topUpReadyTs: number;
+  equityUsd: number | null; liquidatable: boolean; hasPosition: boolean | null;
+}
+export interface FollowingRow { leader: string; name: string | null; sizePct: number; maxLossUsd: number; feeBps: number; sinceTs: number; box?: BoxView | null }
 
 /** Leaders this account is copying right now, from the indexed copy links (newest first). */
 export function followingOf(store: Store, trader: string): FollowingRow[] {
@@ -166,7 +193,9 @@ export function createAccountServer(ports: AccountPorts, store: Store, o: { orig
       if (f) {
         if (!BASE58.test(f[1])) return send(400, { error: "not a trader account address" });
         await sync();
-        return send(200, followingOf(store, f[1]));
+        const rows = followingOf(store, f[1]);
+        if (ports.box) for (const r of rows) r.box = await ports.box(f[1], r.leader).catch(() => null);
+        return send(200, rows);
       }
       if (path === "/api/accounts") return send(200, await ports.traders());
       const m = /^\/api\/account\/([^/]+)$/.exec(path);

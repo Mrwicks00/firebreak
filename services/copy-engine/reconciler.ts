@@ -1,6 +1,6 @@
 // Reconciler (docs/04): every 60 s compare each follower's position with what the leader's position
 // implies and fix drift with a reduce-only order (toward flat) or a guarded order (toward the target).
-import type { LinkRow, Store } from "../lib/db.ts";
+import { tradeAccount, type LinkRow, type Store } from "../lib/db.ts";
 import type { CopyEngine, JobResult } from "./engine.ts";
 import { followerLots } from "./sizing.ts";
 
@@ -68,9 +68,9 @@ export class Reconciler {
         try {
           const [lp, fp, le, fe] = await Promise.all([
             this.positions.position(link.leader, market),
-            this.positions.position(link.follower, market),
+            this.positions.position(tradeAccount(link), market),
             this.equity.equity(link.leader),
-            this.equity.equity(link.follower),
+            this.equity.equity(tradeAccount(link)),
           ]);
           const d = planDrift({ leaderLots: lp.baseLots, followerLots: fp.baseLots, leaderEquity: le, followerEquity: fe, ratioBps: link.size_ratio_bps });
           if (!d) continue;

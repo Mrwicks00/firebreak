@@ -109,7 +109,7 @@ try {
   await clickText("a", "See it on My account", `document.querySelector('[role=dialog]')`);
   await waitFor(`location.pathname === "/account" && document.body.innerText.includes("Your guard")`, "account page");
   await waitFor(`document.body.innerText.includes("Showing your connected wallet")`, "own-account banner");
-  await waitFor(`document.body.innerText.includes("Started copying")`, "the follow event in the feed", 20_000);
+  await waitFor(`document.body.innerText.includes("Opened a box")`, "the box-opened event in the feed", 20_000);
   await waitFor(`document.body.innerText.includes("Following") && document.body.innerText.includes(${JSON.stringify(MATCH)})`, "the followed leader listed under Following", 20_000);
   await shot("wallet-3-account.png");
   console.log("   my account lists", MATCH, "under Following");
@@ -119,41 +119,35 @@ try {
   console.log("   discover marks the leader as Following");
   await ev(`document.querySelector('a[href="/account"]').click()`);
   await waitFor(`location.pathname === "/account" && document.body.innerText.includes("Showing your connected wallet") && document.body.innerText.includes("Fork SOL")`, "back on my own account");
-  const status = async () => (await (await fetch(`http://127.0.0.1:8787/api/wallet/${address}`)).json()) as { engineAllowed: boolean };
-  const dlg = `document.querySelector('[role=alertdialog]')`;
+  const wallet = async () => (await (await fetch(`http://127.0.0.1:8787/api/wallet/${address}`)).json()) as { trader: string; collateralUsd: number | null };
+  const parent = (await wallet()).trader;
+  const boxText = () => ev(`document.body.innerText`) as Promise<string>;
+  console.log("6. the page shows the box: money in it, and the main account as separate");
+  await waitFor(`document.body.innerText.includes("In the box now") && document.body.innerText.toLowerCase().includes("own box")`, "the box card");
+  if (!(await boxText()).includes("Worst case: the box")) throw new Error("the card must say 'Worst case: the box'");
+  const main1 = (await wallet()).collateralUsd ?? 0;
+  console.log(`   main account holds $${main1} after the box was funded`);
 
-  console.log("6. Stop all (pause): the wallet signs, the page flips to Paused");
-  await clickText("button", "Stop all");
-  await waitFor(dlg, "confirm dialog");
-  await clickText("button", "Stop all", dlg);
-  await waitFor(`!document.querySelector('[role=alertdialog]') && document.body.innerText.includes("PAUSED")`, "Paused state on the page", 40_000);
+  console.log("7. Top up $20: one wallet approval, then the page says it is waiting");
+  const signed0 = (await ev(`window.__mock.signed`)) as number;
+  await clickText("button", "Top up");
+  await waitFor(`document.querySelector('input[aria-label="Top-up amount in dollars"]')`, "top-up field");
+  await clickText("button", "Add to box");
+  await waitFor(`document.body.innerText.includes("$20 waiting")`, "the pending top-up on the box card", 60_000);
+  if (((await ev(`window.__mock.signed`)) as number) - signed0 !== 1) throw new Error("a top-up should sign exactly 1 transaction");
+  await shot("wallet-4-topup-pending.png");
+  console.log("   the top-up shows as waiting out the 72 h delay");
 
-  console.log("7. Resume: queues an unpause (it must wait out the loosening delay)");
-  await clickText("button", "Resume");
-  await waitFor(dlg, "resume dialog");
-  await clickText("button", "Queue resume", dlg);
-  await waitFor(`!document.querySelector('[role=alertdialog]') && document.body.innerText.includes("Resume trading")`, "queued resume in Pending loosening", 40_000);
-  await shot("wallet-4-resume-queued.png");
-
-  console.log("8. Revoke: two approvals, the copy engine is closed out");
-  if (!(await status()).engineAllowed) throw new Error("expected the copy engine to be registered before revoking");
-  const before = (await ev(`window.__mock.signed`)) as number;
-  await clickText("button", "Revoke");
-  await waitFor(dlg, "revoke dialog");
-  await clickText("button", "Revoke", dlg);
-  await waitFor(`!document.querySelector('[role=alertdialog]')`, "revoke to finish", 60_000);
-  const after = (await ev(`window.__mock.signed`)) as number;
-  if (after - before !== 2) throw new Error(`revoke should sign 2 transactions, signed ${after - before}`);
-  if ((await status()).engineAllowed) throw new Error("copy engine registration still open after revoke");
-  const trader = ((await (await fetch(`http://127.0.0.1:8787/api/wallet/${address}`)).json()) as { trader: string }).trader;
-  await waitFor(`true`, "settle", 1);
-  let left = 1;
-  for (let i = 0; i < 10 && left; i++) { left = ((await (await fetch(`http://127.0.0.1:8787/api/following/${trader}`)).json()) as unknown[]).length; if (left) await sleep(1500); }
-  if (left) throw new Error("the copy link is still active after revoke");
-  await waitFor(`document.body.innerText.includes("Not copying anyone")`, "Following card empties on the page", 20_000);
-  await shot("wallet-5-revoked.png");
-  console.log("   engine registration closed, copy link closed, Following is empty; 2 transactions signed");
-  console.log("\nresult: OK: connect, follow, pause, queued resume and revoke all work in the real UI (mock wallet)");
+  console.log("8. Stop and bring the money back: the box closes, the main account gets it back");
+  await clickText("button", "Stop and bring the money back");
+  await waitFor(`document.body.innerText.includes("Not copying anyone")`, "Following card empties on the page", 60_000);
+  let back = 0;
+  for (let i = 0; i < 10; i++) { back = (await wallet()).collateralUsd ?? 0; if (back > main1 + 40) break; await sleep(1000); }
+  if (!(back > main1 + 40)) throw new Error(`the box's money did not come back (main account $${main1} -> $${back})`);
+  await shot("wallet-5-box-stopped.png");
+  console.log(`   main account $${main1} -> $${back}; the copy is gone from Following`);
+  void parent;
+  console.log("\nresult: OK: connect, follow into a box, top up and stop all work in the real UI (mock wallet)");
 } catch (e) {
   console.error("\nFAILED:", (e as Error).message);
   try { await failShot?.(); } catch { /* best effort */ }

@@ -19,6 +19,9 @@ export const EVENT_TAGS = {
   HomeChange: 14,
   CoolOffStarted: 15,
   EventRiskSet: 16,
+  IsolatedOpened: 17,
+  TopUpQueued: 18,
+  TopUpApplied: 19,
 } as const;
 
 export type GuardEvent =
@@ -49,7 +52,12 @@ export type GuardEvent =
   | { type: "HomeChange"; trader: string; kind: number; home: string; readyTs: bigint; ts: bigint }
   /** reason: 0 loss budget breached, 1 account liquidatable */
   | { type: "CoolOffStarted"; trader: string; untilTs: bigint; reason: number; ts: bigint }
-  | { type: "EventRiskSet"; trader: string; signer: string; untilTs: bigint; ts: bigint };
+  | { type: "EventRiskSet"; trader: string; signer: string; untilTs: bigint; ts: bigint }
+  /** A copy opened in its own box (docs/14). `trader` is the BOX (so it lands in the box's own feed); `parentTrader` is what the link is keyed by. */
+  | { type: "IsolatedOpened"; trader: string; parentTrader: string; leaderTrader: string; childSubaccountIndex: number; fundedQuote: bigint; ts: bigint }
+  /** `trader` is the box; `amount` is the whole top-up now pending. */
+  | { type: "TopUpQueued"; trader: string; leaderTrader: string; amount: bigint; readyTs: bigint; ts: bigint }
+  | { type: "TopUpApplied"; trader: string; leaderTrader: string; amount: bigint; fundedQuote: bigint; ts: bigint };
 
 export function decodeEvent(data: Uint8Array): GuardEvent {
   const r = new Reader(data);
@@ -114,6 +122,17 @@ export function decodeEvent(data: Uint8Array): GuardEvent {
       break;
     case 15:
       ev = { type: "CoolOffStarted", trader: key(), untilTs: r.i64(), reason: r.u8(), ts: r.i64() };
+      break;
+    case 17: {
+      const parentTrader = key(), trader = key(), leaderTrader = key();
+      ev = { type: "IsolatedOpened", trader, parentTrader, leaderTrader, childSubaccountIndex: r.u8(), fundedQuote: r.u64(), ts: r.i64() };
+      break;
+    }
+    case 18:
+      ev = { type: "TopUpQueued", trader: key(), leaderTrader: key(), amount: r.u64(), readyTs: r.i64(), ts: r.i64() };
+      break;
+    case 19:
+      ev = { type: "TopUpApplied", trader: key(), leaderTrader: key(), amount: r.u64(), fundedQuote: r.u64(), ts: r.i64() };
       break;
     default:
       throw new Error(`unknown guard event tag ${tag}`);

@@ -8,11 +8,18 @@ import {
   appendTransactionMessageInstructions, compileTransaction, createTransactionMessage, getBase64EncodedWireTransaction,
   pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, type Instruction,
 } from "@solana/kit";
-import { buildRegisterTraderIx, createPhoenixClient, type Authority, type TraderAddress } from "@ellipsis-labs/rise";
+import {
+  buildRegisterTraderIx, buildSyncParentToChildIx, buildTransferCollateralChildToParentIx, buildTransferCollateralIx, createPhoenixClient,
+  type Authority, type TraderAddress,
+} from "@ellipsis-labs/rise";
 import { API_URL, FORK_RPC, GUARD_PROGRAM_ID, address, airdrop, call, rpc } from "./fork.ts";
-import { allMarkets, computeBudget, guardCode, marketAccounts, midUsd, pdas, toKit, type MarketInfo } from "./guardfork.ts";
+import { allMarkets, computeBudget, exchangeKeys, guardCode, marketAccounts, midUsd, pdas, toKit, usdToTicks, type MarketInfo } from "./guardfork.ts";
 import { readTrader } from "./adapters.ts";
-import { IX, followInstruction, initLimitsData, registerCallerData, type Rules, type TxInstruction } from "../lib/ix.ts";
+import { decodeCopyLink, type CopyLinkView } from "../lib/copylink.ts";
+import {
+  IX, Side, followInstruction, followIsolatedInstruction, guardedReduceOnly, initLimitsData, queueTopUpInstruction, registerCallerData, unfollowIsolatedInstruction,
+  type Rules, type TxInstruction,
+} from "../lib/ix.ts";
 import { decodeBase58 } from "../lib/base58.ts";
 import { GUARD_ERRORS } from "../lib/errors.ts";
 import { ApiError } from "../leaderboard/api.ts";
@@ -43,6 +50,12 @@ async function unsigned(wallet: string, ixs: Instruction[]): Promise<string> {
 
 export interface ForkTxOpts { engineKey: string; logAuthority: string }
 
+/** The copy link `["copy", parent, leader]` read from chain (null when absent). */
+export async function readLink(parent: string, leader: string): Promise<CopyLinkView | null> {
+  const r = await rpc.getAccountInfo(address(pdas.copy(parent, leader)), { encoding: "base64" }).send();
+  return r.value ? decodeCopyLink(Buffer.from(r.value.data[0], "base64")) : null;
+}
+
 export function forkTxPorts(o: ForkTxOpts): TxPorts {
   /** Rules for a fresh guard, from what the follower picked. Caps are in lots, from live prices. */
   async function rulesFor(symbols: string[], maxLossUsd: number, weekendReduced: boolean): Promise<Rules> {
@@ -64,8 +77,121 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
     };
   }
 
-  return {
-    async status(wallet): Promise<WalletStatus> {
+  /** Phoenix steps for a box are wallet-signed; the guard never moves money (docs/14). */
+  async function phoenixBoxIxs(wallet: string, parent: string, child: string, index: number) {
+    const keys = await exchangeKeys();
+    const [logAuthorityAddress, globalConfigurationAddress] = await Promise.all([client.pda.getLogAuthorityAddress(), client.pda.getGlobalConfigurationAddress()]);
+    return {
+      keys,
+      register: buildRegisterTraderIx({
+        programAddress: client.pda.getProgramAddress(), logAuthorityAddress, globalConfigurationAddress,
+        payer: wallet, trader: wallet as Authority, traderAccount: child as TraderAddress, maxPositions: 1n, traderPdaIndex: 0, traderSubaccountIndex: index,
+      } as never),
+      sync: buildSyncParentToChildIx({ traderWallet: wallet, parentTraderAccount: parent, childTraderAccount: child, globalTraderIndex: keys.globalTraderIndex } as never),
+      transfer: (amount: bigint) => buildTransferCollateralIx({
+        trader: wallet as Authority, srcTraderAccount: parent, dstTraderAccount: child, perpAssetMap: keys.perpAssetMap,
+        globalTraderIndex: keys.globalTraderIndex, activeTraderBuffer: keys.activeTraderBuffer, amount,
+      } as never),
+      sweep: buildTransferCollateralChildToParentIx({
+        trader: wallet as Authority, childTraderAccount: child, parentTraderAccount: parent, perpAssetMap: keys.perpAssetMap,
+        globalTraderIndex: keys.globalTraderIndex, activeTraderBuffer: keys.activeTraderBuffer,
+      } as never),
+    };
+  }
+  const childOf = async (wallet: string, index: number) => (await client.pda.getTraderAddress({ authority: wallet as Authority, traderPdaIndex: 0, subaccountIndex: index })) as string;
+
+  async function buildBox(req: Extract<BuildRequest, { action: "follow_box" | "box_top_up" | "box_stop" }>, wallet: string, parent: string) {
+    if (!(await exists(parent))) throw new ApiError(409, "create and fund your Phoenix account first");
+    const free = Number((await readTrader(parent)).state.quoteLotCollateral) / 1e6;
+
+    if (req.action === "follow_box") {
+      if (await exists(pdas.copy(parent, req.leaderTrader))) throw new ApiError(409, "you already copy this leader");
+      if (free < req.boxUsd) throw new ApiError(409, `your account holds $${free.toFixed(2)}, less than the $${req.boxUsd} you want to put in this copy's box`);
+      let index = 0;
+      for (let i = 1; i <= 32 && !index; i++) if (!(await exists(await childOf(wallet, i)))) index = i;
+      if (!index) throw new ApiError(409, "all 32 box slots are in use; stop a copy first");
+      const child = await childOf(wallet, index);
+      const mkt = (await allMarkets()).find((x) => x.symbol === req.market);
+      if (!mkt) throw new ApiError(400, `unknown market ${req.market}`);
+      const px = await midUsd(req.market);
+      if (!(px > 0)) throw new ApiError(409, `${req.market} has no price right now, so a size cap cannot be set`);
+      const rules: Rules = {
+        markets: [[BigInt(mkt.assetId), BigInt(Math.max(1, Math.floor((MAX_ORDER_USD / px) * dec(mkt))))]],
+        maxNotionalUsd: BigInt(MAX_ORDER_USD) * 1_000_000n, maxPositionNotionalUsd: 10n * BigInt(MAX_ORDER_USD) * 1_000_000n,
+        priceBandBps: 500, maxLeverageX100: 1_000, dailyLossBudgetQuote: BigInt(Math.round(req.boxUsd * 1e6)), lossWindowSecs: 86_400,
+        weekendMode: req.weekendReduced ? 2 : 1, weekendMaxLeverageX100: 200, cooloffAfterLiqSecs: 86_400,
+        loosenDelaySecs: MIN_FOLLOW_LOOSEN_DELAY, eventMaxLeverageX100: 0, eventWindowCapSecs: 0,
+      };
+      const ph = await phoenixBoxIxs(wallet, parent, child, index);
+      const amount = BigInt(Math.round(req.boxUsd * 1e6));
+      const init: TxInstruction = {
+        programId: GUARD_PROGRAM_ID,
+        accounts: [
+          { pubkey: wallet, isSigner: true, isWritable: true }, { pubkey: child, isSigner: false, isWritable: false },
+          { pubkey: pdas.limits(child), isSigner: false, isWritable: true }, { pubkey: SYSTEM, isSigner: false, isWritable: false },
+        ],
+        data: initLimitsData(rules),
+      };
+      const engine: TxInstruction = {
+        programId: GUARD_PROGRAM_ID,
+        accounts: [
+          { pubkey: wallet, isSigner: true, isWritable: true }, { pubkey: pdas.limits(child), isSigner: false, isWritable: false },
+          { pubkey: pdas.caller(child, o.engineKey), isSigner: false, isWritable: true }, { pubkey: SYSTEM, isSigner: false, isWritable: false },
+        ],
+        data: registerCallerData(o.engineKey, 2 /* copy engine */, 0n, 0n),
+      };
+      const delegate = await client.ixs.buildDelegateTrader({ traderWallet: wallet, traderPdaIndex: 0, traderSubaccountIndex: index, newPositionAuthority: address(pdas.guard(child)) });
+      const mk = await marketAccounts(mkt, o.logAuthority);
+      const fol = followIsolatedInstruction(GUARD_PROGRAM_ID, child, parent, wallet, mk, {
+        leaderTrader: req.leaderTrader, sizeRatioBps: req.sizeRatioBps, maxLossQuote: amount, leaderOperator: req.leaderOperator || undefined,
+      });
+      return [
+        { label: `Open a box with $${req.boxUsd}`, tx: await unsigned(wallet, [ph.register as never, ph.sync as never, (await ph.transfer(amount)) as never]) },
+        { label: "Put the guard on the box", tx: await unsigned(wallet, [delegate as never, toKit(init), toKit(engine)]) },
+        { label: "Start copying inside the box", tx: await unsigned(wallet, [computeBudget(1_400_000), toKit(fol)]) },
+      ];
+    }
+
+    const link = await readLink(parent, req.leaderTrader);
+    if (!link?.box) throw new ApiError(404, "no box for that leader on this account");
+    const child = link.box.childTrader;
+    const index = link.box.childSubaccountIndex;
+    const ph = await phoenixBoxIxs(wallet, parent, child, index);
+
+    if (req.action === "box_top_up") {
+      if (free < req.amountUsd) throw new ApiError(409, `your account holds $${free.toFixed(2)}, less than the $${req.amountUsd} top-up`);
+      const amount = BigInt(Math.round(req.amountUsd * 1e6));
+      return [{
+        label: `Add $${req.amountUsd} to the box (copying pauses until your loosening delay passes)`,
+        tx: await unsigned(wallet, [(await ph.transfer(amount)) as never, toKit(queueTopUpInstruction(GUARD_PROGRAM_ID, wallet, child, parent, req.leaderTrader, amount))]),
+      }];
+    }
+
+    // box_stop: close the position (owner reduce-only, always allowed), then close the link and sweep the box home.
+    const out: { label: string; tx: string }[] = [];
+    const t = await readTrader(child);
+    for (const e of t.positions.entries) {
+      const lots = BigInt(e.value.baseLotPosition);
+      if (lots === 0n) continue;
+      const mkt = (await allMarkets()).find((x) => x.assetId === Number(e.key));
+      if (!mkt) throw new ApiError(409, "the box holds a position in a market that is not listed right now");
+      const long = lots > 0n;
+      const mid = await midUsd(mkt.symbol);
+      const ix = guardedReduceOnly(GUARD_PROGRAM_ID, child, wallet, await marketAccounts(mkt, o.logAuthority), {
+        side: long ? Side.Ask : Side.Bid, priceInTicks: usdToTicks(mkt, long ? mid * 0.97 : mid * 1.03), numBaseLots: lots < 0n ? -lots : lots,
+        clientOrderId: 1n,
+      } as never);
+      out.push({ label: `Close the box's ${mkt.symbol} position`, tx: await unsigned(wallet, [computeBudget(1_400_000), toKit(ix)]) });
+    }
+    out.push({
+      label: "Stop copying and bring the box's money back",
+      tx: await unsigned(wallet, [toKit(unfollowIsolatedInstruction(GUARD_PROGRAM_ID, wallet, child, parent, req.leaderTrader)), ph.sweep as never]),
+    });
+    return out;
+  }
+
+  const port = {
+    async status(wallet: string): Promise<WalletStatus> {
       const trader = await traderOf(wallet);
       const registered = await exists(trader);
       let collateralUsd: number | null = null;
@@ -81,13 +207,13 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
     },
 
     // FORK ONLY: free SOL and fake-USDC for a wallet that has none. Cheatcodes of the local fork; not a real faucet.
-    async faucet(wallet) {
+    async faucet(wallet: string) {
       await airdrop(wallet, 5);
       await call("surfnet_setTokenAccount", [wallet, USDC, { amount: 4_000_000_000 }]);
     },
 
     // FORK ONLY: stands in for Phoenix's invite-based activation (mainnet activates through an onboarder).
-    async activate(wallet) {
+    async activate(wallet: string) {
       // Phoenix's public metadata host drops connections now and then; the script is safe to run again.
       for (let attempt = 1; ; attempt++) {
         try {
@@ -100,7 +226,20 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
       }
     },
 
+    // The fork's RPC answers "Internal error" now and then on the first read of a large Phoenix account; reads are
+    // safe to repeat, and an ApiError (a real refusal from our own checks) is never retried.
     async build(req: BuildRequest) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await port.buildOnce_(req);
+        } catch (e) {
+          if (e instanceof ApiError || attempt >= 4) throw e;
+          await new Promise((r) => setTimeout(r, 700 * attempt));
+        }
+      }
+    },
+
+    async buildOnce_(req: BuildRequest) {
       const wallet = req.wallet;
       const trader = await traderOf(wallet);
       if (req.action === "register") {
@@ -155,6 +294,7 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
         out.push({ label: "Start copying", tx: await unsigned(wallet, [computeBudget(1_400_000), toKit(fol)]) });
         return out;
       }
+      if (req.action === "follow_box" || req.action === "box_top_up" || req.action === "box_stop") return buildBox(req, wallet, trader);
       if (req.action === "pause" || req.action === "resume" || req.action === "revoke") {
         if (!(await exists(pdas.limits(trader)))) throw new ApiError(409, "this wallet has no guard to change");
         const limits = pdas.limits(trader);
@@ -195,7 +335,7 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
       throw new ApiError(400, "unknown action");
     },
 
-    async send(txB64) {
+    async send(txB64: string) {
       let sig: string;
       try {
         sig = (await rpc.sendTransaction(txB64 as never, { encoding: "base64", preflightCommitment: "confirmed" }).send()) as unknown as string;
@@ -217,5 +357,6 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
       throw new ApiError(504, "sent, but not confirmed yet");
     },
   };
+  return port;
 }
 

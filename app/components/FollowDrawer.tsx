@@ -8,16 +8,16 @@ import { useWallet } from "@/lib/wallet";
 import { useFollowFlow } from "@/lib/follow";
 
 export default function FollowDrawer({ leader, onClose }: { leader: LeaderCard | null; onClose: () => void }) {
-  const [loss, setLoss] = useState(50);
+  const [box, setBox] = useState(50);
   const [ratio, setRatio] = useState(50);
-  const [mk, setMk] = useState<string[]>([]);
+  const [mk, setMk] = useState<string>("");
   const name = leader ? (leader.name ?? short(leader.trader)) : "";
   const wallet = useWallet();
   const flow = useFollowFlow();
   const [weekend, setWeekend] = useState(true);
   const [step, setStep] = useState<"set" | "review">("set");
 
-  useEffect(() => { if (leader) { setStep("set"); setMk(leader.markets.map((m) => m.symbol)); } flow.reset(); }, [leader]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (leader) { setStep("set"); setMk(leader.markets[0]?.symbol ?? ""); } flow.reset(); }, [leader]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -25,7 +25,7 @@ export default function FollowDrawer({ leader, onClose }: { leader: LeaderCard |
   }, [onClose]);
   useEffect(() => { document.body.style.overflow = leader ? "hidden" : ""; return () => { document.body.style.overflow = ""; }; }, [leader]);
 
-  const fill = ((loss - 10) / 490) * 100, fill2 = ((ratio - 10) / 190) * 100;
+  const fill = ((box - 10) / 490) * 100, fill2 = ((ratio - 10) / 190) * 100;
   return (
     <Portal><AnimatePresence>
       {leader && (
@@ -43,33 +43,33 @@ export default function FollowDrawer({ leader, onClose }: { leader: LeaderCard |
               {step === "set" ? (
                 <motion.div key="set" initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.3, ease }} className="mt-8 flex flex-1 flex-col">
                   <div className="glass rounded-2xl p-6">
-                    <div className="flex items-baseline justify-between"><span className="text-[13px] text-white/60">Max loss</span><span className="text-[40px] font-semibold tabular-nums text-mint-grad">${loss}</span></div>
-                    <input aria-label="Max loss in dollars" type="range" min={10} max={500} step={5} value={loss} onChange={(e) => setLoss(+e.target.value)} className="fb-range mt-4" style={{ ["--fill" as string]: `${fill}%` }} />
-                    <p className="mt-3 text-[12px] leading-snug text-white/50">Copying stops for good once your account is down this much since you followed. Enforced by the program, not by us.</p>
+                    <div className="flex items-baseline justify-between"><span className="text-[13px] text-white/60">Put in this copy&rsquo;s own box</span><span className="text-[40px] font-semibold tabular-nums text-mint-grad">${box}</span></div>
+                    <input aria-label="Dollars to put in the box" type="range" min={10} max={500} step={5} value={box} onChange={(e) => setBox(+e.target.value)} className="fb-range mt-4" style={{ ["--fill" as string]: `${fill}%` }} />
+                    <p className="mt-3 text-[12px] leading-snug text-white/50">This copy can only use what is in its box. The rest of your money stays in your main account, which this copy cannot touch. Worst case: the box.</p>
                   </div>
                   <div className="mt-5">
                     <div className="flex justify-between text-[13px]"><span className="text-white/60">Size vs leader</span><span className="font-medium tabular-nums">{ratio}%</span></div>
                     <input aria-label="Size ratio" type="range" min={10} max={200} step={5} value={ratio} onChange={(e) => setRatio(+e.target.value)} className="fb-range mt-3" style={{ ["--fill" as string]: `${fill2}%` }} />
                   </div>
-                  <div className="mt-6"><div className="mb-2 text-[13px] text-white/60">Markets allowed</div>
+                  <div className="mt-6"><div className="mb-2 text-[13px] text-white/60">Market to copy <span className="text-white/40">(one per box)</span></div>
                     {leader.markets.length === 0 && <p className="text-[12.5px] text-white/50">This leader hasn&rsquo;t traded any market yet, so there is nothing to copy.</p>}
-                    <div className="flex flex-wrap gap-2">{leader.markets.map(({ symbol: m, logo }) => { const on = mk.includes(m); return (
-                      <button key={m} onClick={() => setMk(on ? mk.filter((x) => x !== m) : [...mk, m])} aria-pressed={on} className={`flex items-center gap-2 rounded-lg border py-2 pl-2.5 pr-4 text-[13px] font-medium transition-all duration-300 ${on ? "border-white bg-white text-[var(--color-ink)]" : "border-white/20 text-white/70 hover:border-white/50"}`}>
+                    <div className="flex flex-wrap gap-2">{leader.markets.map(({ symbol: m, logo }) => { const on = mk === m; return (
+                      <button key={m} onClick={() => setMk(m)} aria-pressed={on} className={`flex items-center gap-2 rounded-lg border py-2 pl-2.5 pr-4 text-[13px] font-medium transition-all duration-300 ${on ? "border-white bg-white text-[var(--color-ink)]" : "border-white/20 text-white/70 hover:border-white/50"}`}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         {logo && <img src={logo} alt="" width={18} height={18} className="h-[18px] w-[18px] rounded-full" />}{m}</button>); })}</div></div>
                   <button onClick={() => setWeekend(!weekend)} role="switch" aria-checked={weekend} className="glass mt-6 flex items-center justify-between rounded-xl p-4 text-left">
                     <span><span className="block text-[14px] font-medium">Weekend mode</span><span className="block text-[12px] text-white/50">Lower leverage while stock markets are closed</span></span>
                     <span className={`relative h-6 w-11 rounded-full transition-colors duration-300 ${weekend ? "bg-[var(--color-mint)]" : "bg-white/20"}`}><motion.span className="absolute top-0.5 h-5 w-5 rounded-full bg-white" animate={{ left: weekend ? 22 : 2 }} transition={{ type: "spring", stiffness: 600, damping: 38 }} /></span>
                   </button>
-                  <div className="mt-auto pt-8"><Button onClick={() => setStep("review")} disabled={mk.length === 0} className="w-full">Review</Button></div>
+                  <div className="mt-auto pt-8"><Button onClick={() => setStep("review")} disabled={!mk} className="w-full">Review</Button></div>
                 </motion.div>
               ) : (
                 <motion.div key="review" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }} transition={{ duration: 0.3, ease }} className="mt-8 flex flex-1 flex-col">
                   <ul className="glass divide-y divide-[var(--color-line)] rounded-2xl text-[14px]">
-                    {[["Max loss", `$${loss}`], ["Size", `${ratio}% of ${name}`], ["Markets", mk.join(" · ")], ["Weekend mode", weekend ? "On" : "Off"], ["Leader fee", leader.feeBps === null ? "None" : `${leader.feeBps / 100}% per copied order`], ["Loosening later", "Waits 72 h"]].map(([k, v]) => (
+                    {[["Box", `$${box}, moved from your account`], ["Size", `${ratio}% of ${name}`], ["Market", mk], ["Weekend mode", weekend ? "On" : "Off"], ["Leader fee", leader.feeBps === null ? "None" : `${leader.feeBps / 100}% per copied order`], ["Loosening later", "Waits 72 h"]].map(([k, v]) => (
                       <li key={k} className="flex justify-between gap-4 px-5 py-3.5"><span className="text-white/55">{k}</span><span className="text-right font-medium">{v}</span></li>))}
                   </ul>
-                  <p className="mt-5 text-[12.5px] leading-relaxed text-white/55">Signing does three things: delegates your Phoenix account to the guard, sets these limits, and opens the follow link. We never ask for a deposit; your funds stay in your Phoenix account.</p>
+                  <p className="mt-5 text-[12.5px] leading-relaxed text-white/55">Signing opens a separate Phoenix account just for this copy and moves the box amount into it, puts the guard on it, and starts copying. Only you can move money in or out. We never ask for a deposit; everything stays in your own Phoenix accounts.</p>
                   {flow.stages.length > 0 && (
                     <ul className="glass mt-4 divide-y divide-[var(--color-line)] rounded-xl text-[13px]" aria-live="polite">
                       {flow.stages.map((st) => (
@@ -86,7 +86,7 @@ export default function FollowDrawer({ leader, onClose }: { leader: LeaderCard |
                       ))}
                     </ul>
                   )}
-                  {flow.doneTrader && <p className="mt-4 text-[13px] text-white/70">You are now copying {name}. <Link href={`/account?trader=${flow.doneTrader}`} onClick={onClose} className="font-medium text-[var(--color-mint)] underline underline-offset-4">See it on My account</Link></p>}
+                  {flow.doneTrader && <p className="mt-4 text-[13px] text-white/70">You are now copying {name}. <Link href="/account" onClick={onClose} className="font-medium text-[var(--color-mint)] underline underline-offset-4">See it on My account</Link></p>}
                   {!wallet.address && <p className="mt-4 text-[12.5px] text-white/50">Connect a wallet to continue. Nothing is signed until you approve it in your wallet.</p>}
                   <div className="mt-auto flex gap-3 pt-8">
                     <Button variant="ghost" onClick={() => { flow.reset(); setStep("set"); }} disabled={flow.running} className="flex-1">Back</Button>
@@ -94,7 +94,7 @@ export default function FollowDrawer({ leader, onClose }: { leader: LeaderCard |
                       ? <Button onClick={() => wallet.openModal(true)} className="flex-[2]">Connect wallet</Button>
                       : flow.doneTrader
                         ? <Button onClick={onClose} className="flex-[2]">Done</Button>
-                        : <Button onClick={() => flow.run(leader, { maxLossUsd: loss, sizeRatioBps: ratio * 100, markets: mk, weekendReduced: weekend })} disabled={flow.running || mk.length === 0} className="flex-[2]">{flow.running ? "Working…" : flow.error ? "Try again" : "Follow " + name}</Button>}
+                        : <Button onClick={() => flow.run(leader, { boxUsd: box, sizeRatioBps: ratio * 100, market: mk, weekendReduced: weekend })} disabled={flow.running || !mk} className="flex-[2]">{flow.running ? "Working…" : flow.error ? "Try again" : "Follow " + name}</Button>}
                   </div>
                 </motion.div>
               )}

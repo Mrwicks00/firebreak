@@ -69,8 +69,8 @@ export default function Home() {
         <div className="grid gap-5 md:grid-cols-3">
           {[
             ["Limits you set", "Markets, order size, position cap, price band, leverage and a daily loss budget. Tighten any of them instantly. Loosening waits, so a hijacked agent can't undo your safety.", "Read the checks"],
-            ["Copy trading that pays", "Mirror a leader at your own size, capped by a max loss you choose. The leader's fee is paid by the program on every copied order, so earning is part of the design.", "Find a leader"],
-            ["An exit you control", "Turn on the escape hatch and a keeper can move your collateral to your own pre-registered wallet if the venue's admin keys change. It can't go anywhere else.", "See how it works"],
+            ["Copy trading that pays", "Mirror a leader at your own size, in its own box: a separate account holding only the money you put in, so the rest of your money is not part of the copy. The leader's fee is paid by the program on every copied order, so earning is part of the design.", "Find a leader"],
+            ["An exit you control", "Turn on the escape hatch and a keeper can move your collateral to your own pre-registered wallet if the venue's admin keys change. It can't go anywhere else. It covers the account you turn it on for; copy boxes are separate accounts and are not covered.", "See how it works"],
           ].map(([t, b, c], i) => (
             <Reveal key={t} delay={i * 0.1}>
               <Card className="flex h-full flex-col p-7">

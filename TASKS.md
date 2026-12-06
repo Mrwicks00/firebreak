@@ -79,8 +79,9 @@
 - [x] `follow_isolated` (28), `queue_top_up` (29), `apply_top_up` (30), `unfollow_isolated` (31); CopyLink extension (old links unchanged); events 17-19.
 - [x] Order path: 6019 NotIsolatedChild, 6020 ChildMismatch, 7004 TopUpNotReady, each with refusal event and a passing twin (`tests/isolated.rs`, 12 tests); static test: the guard has no path to Phoenix `TransferCollateral`.
 - [x] Stop/sweep at chain level: unfollow closes the link; the wallet closes the box (reduce-only) and sweeps it with Phoenix's wallet-only sweep (tested).
-- [ ] Escape hatch with boxes: BLOCKED on a decision (an escape-enabled account's authority is the exit PDA, so only the guard could sign register/sync/transfer for boxes, which the no-transfer rule forbids).
-- [ ] App: tx builders for the box steps, "Put $X in this copy's box" slider, per-box cards (top-up countdown, stop), wording per G3 caveat. Demo adjusted (no live liquidation is possible here).
+- [x] Escape hatch with boxes: decided with the owner: escape-hatch accounts do not get boxes (only the guard could sign for them, and the guard never moves money between accounts). Stated on the product page and in docs/06.
+- [x] App: tx builders for the box steps (`follow_box`, `box_top_up`, `box_stop`), "Put $X in this copy's box" slider, per-box cards (top-up countdown, top up, stop), wording per G3 caveat; copy engine and indexer trade/record the box. Proven on the fork with a fresh key and in the real UI with a mock wallet.
+- [ ] Demo on the fork: a leader trade copied into a box while the main account is untouched (a live liquidation cannot be shown here).
 
 ## 11. Proof and ship
 - [ ] `scripts/verify/run.sh` (local mainnet clone, no keys/money).

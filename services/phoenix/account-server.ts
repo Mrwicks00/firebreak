@@ -8,7 +8,8 @@ import { createPhoenixClient } from "@ellipsis-labs/rise";
 import { API_URL, FORK_RPC, GUARD_PROGRAM_ID, airdrop, rpc, signer } from "./fork.ts";
 import { allMarkets, market, marketAccounts, pdas } from "./guardfork.ts";
 import { ForkCoolOffPorts, OnChainFillSource, PhoenixMarkets } from "./adapters.ts";
-import { forkTxPorts } from "./tx-api.ts";
+import { forkTxPorts, readLink } from "./tx-api.ts";
+import { readTrader } from "./adapters.ts";
 import { buildLeaderCards } from "../leaderboard/view.ts";
 import { createAccountServer, type AccountPorts } from "../account/api.ts";
 import { decodeExit } from "../lib/exit.ts";
@@ -97,6 +98,18 @@ const ports: AccountPorts = {
     });
   },
   limits: (t) => chain.limits(t),
+  async box(parent, leader) {
+    const link = await readLink(parent, leader);
+    if (!link?.box) return null;
+    const b = link.box;
+    const m = await chain.margin(b.childTrader).catch(() => null);
+    const t = await readTrader(b.childTrader).catch(() => null);
+    return {
+      child: b.childTrader, index: b.childSubaccountIndex, fundedUsd: Number(b.fundedQuote) / 1e6, pendingTopUpUsd: Number(b.pendingTopUp) / 1e6,
+      topUpReadyTs: b.topUpReadyTs, equityUsd: m ? Number(m.equity) / 1e6 : null, liquidatable: m?.liquidatable ?? false,
+      hasPosition: t ? t.positions.entries.some((e) => BigInt(e.value.baseLotPosition) !== 0n) : null,
+    };
+  },
   async exit(owner) {
     const r = await rpc.getAccountInfo(address(pdas.exit(owner)), { encoding: "base64" }).send();
     return r.value ? decodeExit(Buffer.from(r.value.data[0], "base64")) : null;

@@ -2,7 +2,7 @@
 // Policy (docs/04): a guard refusal is recorded and never retried; a network/confirm failure is retried
 // with backoff (3 times) and then marked "missed" for the reconciler. Re-delivery of the same leader fill
 // is a no-op (copy_jobs primary key), so a restarted indexer cannot double-copy.
-import type { Fill, LinkRow, Store } from "../lib/db.ts";
+import { tradeAccount, type Fill, type LinkRow, type Store } from "../lib/db.ts";
 import { guardCodeFromTxError } from "../lib/errors.ts";
 import { guardedMarketOrder, guardedReduceOnly, guardPdas, Side } from "../lib/ix.ts";
 import type { BuilderAccounts, MarketAccounts, TxInstruction } from "../lib/ix.ts";
@@ -132,7 +132,7 @@ export class CopyEngine {
     const follower = link.follower;
     let followerEquity: bigint;
     try {
-      followerEquity = await this.equity.equity(follower);
+      followerEquity = await this.equity.equity(tradeAccount(link)); // a box is sized by what is in the box
     } catch (e) {
       this.record(f, follower, "missed", 0, { detail: `equity read failed: ${(e as Error).message}` });
       return { follower, status: "missed", detail: "equity read failed" };
@@ -163,14 +163,14 @@ export class CopyEngine {
       priceInTicks: limitPriceTicks(f.side, f.price, this.o.slippageBps),
       numBaseLots: lots,
     };
-    if (f.isReduce || forceReduce) return guardedReduceOnly(this.o.guardProgramId, link.follower, this.o.copyEngineKey, mk, order);
+    if (f.isReduce || forceReduce) return guardedReduceOnly(this.o.guardProgramId, tradeAccount(link), this.o.copyEngineKey, mk, order);
     const copyLink = guardPdas(this.o.guardProgramId).copy(link.follower, link.leader);
     let builder: BuilderAccounts | undefined;
     if (link.leader_operator !== ZERO_KEY && link.leader_operator !== "") {
       builder = this.markets.builder(link.leader_operator);
       if (!builder) return `no Flight builder accounts for operator ${link.leader_operator}: the guard would refuse with 7003`;
     }
-    return guardedMarketOrder(this.o.guardProgramId, link.follower, this.o.copyEngineKey, mk, order, { copyLink, builder });
+    return guardedMarketOrder(this.o.guardProgramId, tradeAccount(link), this.o.copyEngineKey, mk, order, { copyLink, builder });
   }
 
   async sendWithRetry(f: Pick<Fill, "signature" | "idx">, follower: string, ix: TxInstruction, lots: bigint): Promise<JobResult> {

@@ -5,6 +5,7 @@ import { Button, Card, Count, Portal, Reveal, Tag, ease } from "@/components/ui"
 import Link from "next/link";
 import { API, clock, postJson, hms, short, useChainCountdown, usePoll, type AccountRef, type AccountView, type FollowingRow, type WalletStatus } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
+import BoxRow from "@/components/BoxRow";
 
 function Confirm({ open, title, body, action, onClose, onConfirm, busy, error }: { open: boolean; title: string; body: string; action: string; onClose: () => void; onConfirm: () => void; busy?: boolean; error?: string | null }) {
   return (
@@ -30,10 +31,16 @@ export default function Account() {
   useEffect(() => { const q = new URLSearchParams(location.search).get("trader"); if (q) setPick(q); }, []);
   const wallet = useWallet();
   const mine = usePoll<WalletStatus>(wallet.address ? `/api/wallet/${wallet.address}` : null, 6000);
-  // A connected wallet sees its own guard first; with none connected (or none set up) this lists what exists on the network.
-  const trader = pick ?? (mine.data?.guard ? mine.data.trader : null) ?? accounts.data?.[0]?.trader ?? null;
-  const isMine = !!mine.data?.guard && trader === mine.data.trader;
-  const following = usePoll<FollowingRow[]>(trader ? `/api/following/${trader}` : null, 6000);
+  // A copy runs in its own box, and each box has its own guard. So a wallet that only copies has no guard on its main
+  // account: its boxes are found through the main account's copy links.
+  const own = usePoll<FollowingRow[]>(mine.data?.registered ? `/api/following/${mine.data.trader}` : null, 6000);
+  const boxes = (own.data ?? []).flatMap((r) => (r.box ? [r.box.child] : []));
+  // A connected wallet sees its own guard first (or its first box); with none connected this lists what exists on the network.
+  const trader = pick ?? (mine.data?.guard ? mine.data.trader : null) ?? boxes[0] ?? accounts.data?.[0]?.trader ?? null;
+  const isBox = !!trader && boxes.includes(trader);
+  const isMine = (!!mine.data?.guard && trader === mine.data.trader) || isBox;
+  const other = usePoll<FollowingRow[]>(trader && !isMine ? `/api/following/${trader}` : null, 6000);
+  const following = isMine ? own : other;
   const { data: v, error, loading } = usePoll<AccountView>(trader ? `/api/account/${trader}` : null, 4000);
   const pendingLeft = useChainCountdown(v?.pending && !v.pending.ready ? v.pending.readyTs : null, v?.now ?? null);
   const coolLeft = useChainCountdown(v?.cooloffUntilTs ?? null, v?.now ?? null);
@@ -68,16 +75,17 @@ export default function Account() {
           <h1 className="mt-5 text-[clamp(40px,6vw,72px)] leading-[1.02] tracking-[-0.02em]">Your <span className="text-mint-grad">guard</span></h1>
         </div>
         <div className="flex gap-3">
-          <Button variant="ghost" onClick={() => ask("stop")} disabled={!v || (!!wallet.address && !isMine)}>{v?.state === "paused" ? "Resume" : "Stop all"}</Button>
-          <Button variant="ghost" onClick={() => ask("revoke")} disabled={!v || (!!wallet.address && !isMine)} className="!border-[var(--color-danger)]/40 !text-[#ff9b9b] hover:!bg-[var(--color-danger)]/10">Revoke</Button>
+          <Button variant="ghost" onClick={() => ask("stop")} disabled={!v || isBox || (!!wallet.address && !isMine)}>{v?.state === "paused" ? "Resume" : "Stop all"}</Button>
+          <Button variant="ghost" onClick={() => ask("revoke")} disabled={!v || isBox || (!!wallet.address && !isMine)} className="!border-[var(--color-danger)]/40 !text-[#ff9b9b] hover:!bg-[var(--color-danger)]/10">Revoke</Button>
         </div>
       </Reveal>
 
       {wallet.address && v && !isMine && mine.data?.guard && <p className="mt-4 text-[12.5px] text-white/45">This is not your account, so Stop all and Revoke are off. <button onClick={() => choose(mine.data!.trader)} className="text-[var(--color-mint)] underline underline-offset-4">Switch to yours</button></p>}
-      {wallet.address && mine.data && !mine.data.guard && (
+      {wallet.address && mine.data && !mine.data.guard && boxes.length === 0 && (
         <p className="mt-6 text-[13px] text-white/60">Your wallet ({short(wallet.address)}) has no guard yet, so this shows other accounts on the network. <Link href="/discover" className="font-medium text-[var(--color-mint)] underline underline-offset-4">Follow a leader</Link> to set yours up.</p>
       )}
-      {isMine && <p className="mt-6 text-[13px] text-white/60">Showing your connected wallet&rsquo;s account.</p>}
+      {isMine && !isBox && <p className="mt-6 text-[13px] text-white/60">Showing your connected wallet&rsquo;s account.</p>}
+      {isBox && <p className="mt-6 text-[13px] text-white/60">Showing your connected wallet&rsquo;s copy box. Stop or top up a copy from the Following card below; each copy has its own guard.{boxes.length > 1 && <> Switch box: {boxes.map((b, i) => <button key={b} onClick={() => choose(b)} className={`ml-2 rounded-md border px-2 py-0.5 text-[12px] ${b === trader ? "border-[var(--color-mint)]/50 text-[var(--color-mint)]" : "border-white/15 text-white/60"}`}>Box {i + 1}</button>)}</>}</p>}
       {accounts.data && accounts.data.length > 1 && !isMine && (
         <div className="mt-6 flex flex-wrap items-center gap-2 text-[12px]">
           <span className="text-white/45">Other accounts on this fork</span>
@@ -115,10 +123,12 @@ export default function Account() {
         <div className="flex items-center justify-between"><h2 className="text-[20px] font-medium">Following</h2><span className="text-[11px] text-white/45">{following.data?.length ?? 0} active</span></div>
         {following.data && following.data.length > 0 ? (
           <ul className="mt-4 divide-y divide-[var(--color-line)]">
-            {following.data.map((f) => (
+            {following.data.map((f) => f.box
+              ? <BoxRow key={f.leader} row={f} box={f.box} chainNow={v?.now ?? null} mine={isMine} />
+              : (
               <li key={f.leader} className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-[14px]">
                 <div><span className="font-medium">{f.name ?? "Unclaimed profile"}</span> <span className="text-[12px] text-white/45">{short(f.leader)}</span></div>
-                <div className="text-[12.5px] text-white/60">{f.sizePct}% size · max loss ${f.maxLossUsd.toLocaleString()} · {f.feeBps ? `${f.feeBps / 100}% fee` : "no fee"}</div>
+                <div className="text-[12.5px] text-white/60">{f.sizePct}% size · max loss ${f.maxLossUsd.toLocaleString()} · {f.feeBps ? `${f.feeBps / 100}% fee` : "no fee"} · shares your main account</div>
               </li>
             ))}
           </ul>

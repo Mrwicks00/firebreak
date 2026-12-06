@@ -72,6 +72,10 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec(SCHEMA);
+    // `child`: the isolated box a copy link trades (docs/14). Added after the first release, so older files need it.
+    if (!(this.db.prepare("PRAGMA table_info(copy_links)").all() as { name: string }[]).some((c) => c.name === "child")) {
+      this.db.exec("ALTER TABLE copy_links ADD COLUMN child TEXT");
+    }
   }
 
   close() {
@@ -105,6 +109,8 @@ export class Store {
              active=1, opened_ts=excluded.opened_ts, closed_ts=NULL`,
         )
         .run(ev.followerTrader, ev.leaderTrader, ev.sizeRatioBps, ev.maxLossQuote.toString(), ev.startEquity.toString(), ev.leaderOperator, ev.feeBps, ts);
+    } else if (ev.type === "IsolatedOpened") {
+      this.db.prepare("UPDATE copy_links SET child = ? WHERE follower = ? AND leader = ?").run(ev.trader, ev.parentTrader, ev.leaderTrader);
     } else if (ev.type === "Unfollowed") {
       this.db.prepare("UPDATE copy_links SET active = 0, closed_ts = ? WHERE follower = ? AND leader = ?").run(ts, ev.followerTrader, ev.leaderTrader);
     } else if (ev.type === "EquitySnapshot") {
@@ -148,5 +154,10 @@ export interface LinkRow {
   fee_bps: number;
   active: number;
   opened_ts: number;
+  /** The isolated box this link trades; null/absent = the follower's own account. */
+  child?: string | null;
   closed_ts: number | null;
 }
+
+/** The Phoenix account the copy engine trades for this link: the box when there is one, else the follower itself. */
+export const tradeAccount = (l: Pick<LinkRow, "follower" | "child">): string => l.child || l.follower;

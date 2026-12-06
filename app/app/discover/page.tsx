@@ -17,7 +17,7 @@ export default function Discover() {
   const { data, error, loading } = usePoll<LeaderCard[]>("/api/leaders", 6000);
   const wallet = useWallet();
   const me = usePoll<WalletStatus>(wallet.address ? `/api/wallet/${wallet.address}` : null, 6000);
-  const mine = usePoll<FollowingRow[]>(me.data?.guard ? `/api/following/${me.data.trader}` : null, 5000);
+  const mine = usePoll<FollowingRow[]>(me.data?.registered ? `/api/following/${me.data.trader}` : null, 5000);
   const followed = new Set((mine.data ?? []).map((f) => f.leader));
 
   // Missing numbers sort last in either direction: "no data" is never ranked above real data.
@@ -36,7 +36,7 @@ export default function Discover() {
     <div className="mx-auto max-w-[1240px] px-5 pb-32 pt-44 sm:px-8 sm:pt-40">
       <Reveal><Tag>Discover</Tag></Reveal>
       <Reveal delay={0.06}><h1 className="mt-5 text-[clamp(40px,6vw,72px)] leading-[1.02] tracking-[-0.02em]"><span className="text-mint-grad">Leaders</span> worth following</h1></Reveal>
-      <Reveal delay={0.12}><p className="mt-5 max-w-[560px] text-[17px] leading-relaxed text-white/70">Every follower keeps their own guard. You pick a max loss; the program stops copying when you hit it, whatever the leader does.</p></Reveal>
+      <Reveal delay={0.12}><p className="mt-5 max-w-[560px] text-[17px] leading-relaxed text-white/70">Every copy gets its own box: a separate account holding only the money you choose. The rest of your money is not part of the copy. Worst case: the box.</p></Reveal>
 
       <Reveal delay={0.18}>
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4">

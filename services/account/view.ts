@@ -102,6 +102,9 @@ export function feedItem(e: EventRow, m: Map<number, MarketMeta>): FeedItem | nu
     case "EscapeRefused": return { ts: e.ts, ok: false, text: "Escape request refused", note: String(guardError(Number(b.code))?.name ?? b.code) };
     case "HomeChange": return { ts: e.ts, ok: true, text: ["Home wallet change queued", "Home wallet change applied", "Home wallet change cancelled"][Number(b.kind)] ?? "Home wallet change", note: "" };
     case "EventRiskSet": return { ts: e.ts, ok: true, text: "Event-risk window opened", note: "leverage is capped lower until it ends" };
+    case "IsolatedOpened": return { ts: e.ts, ok: true, text: `Opened a box with $${(Number(b.fundedQuote) / 1e6).toFixed(2)} for this copy`, note: "losses stay inside the box's own margin" };
+    case "TopUpQueued": return { ts: e.ts, ok: true, text: `Adding $${(Number(b.amount) / 1e6).toFixed(2)} to a box`, note: `copying waits until ${new Date(Number(b.readyTs) * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC` };
+    case "TopUpApplied": return { ts: e.ts, ok: true, text: `Box top-up applied: now $${(Number(b.fundedQuote) / 1e6).toFixed(2)}`, note: "" };
     default: return null; // EquitySnapshot, OperatorRegistered: bookkeeping, not owner-facing
   }
 }
