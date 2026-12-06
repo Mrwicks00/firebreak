@@ -24,8 +24,8 @@ export function Logo({ className = "" }: { className?: string }) {
 
 export default function Nav() {
   const path = usePathname();
-  // Only the account page reads live data so far; the other pages say so.
-  const onLive = path.startsWith("/account");
+  // Account and Discover read live data; the product page still says demo.
+  const onLive = path.startsWith("/account") || path.startsWith("/discover");
   const api = usePoll<AccountRef[]>(onLive ? "/api/accounts" : null, 10000);
   const status: "live" | "offline" | "demo" = !onLive ? "demo" : api.data ? "live" : api.error ? "offline" : "demo";
   return (

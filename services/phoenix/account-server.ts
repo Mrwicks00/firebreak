@@ -1,11 +1,14 @@
 // Serves the account API against the fork (or any RPC in FORK_RPC_URL). Read-only; the fee payer key only
 // satisfies Hawkeye's simulated read.
 //   node account-server.ts            (PORT=8787 by default)
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { address } from "@solana/kit";
 import { createPhoenixClient } from "@ellipsis-labs/rise";
 import { API_URL, FORK_RPC, GUARD_PROGRAM_ID, airdrop, rpc, signer } from "./fork.ts";
 import { allMarkets, market, marketAccounts, pdas } from "./guardfork.ts";
-import { ForkCoolOffPorts } from "./adapters.ts";
+import { ForkCoolOffPorts, OnChainFillSource, PhoenixMarkets } from "./adapters.ts";
+import { buildLeaderCards } from "../leaderboard/view.ts";
 import { createAccountServer, type AccountPorts } from "../account/api.ts";
 import { decodeExit } from "../lib/exit.ts";
 import { decodeLimits, LIMITS_LEN } from "../lib/limits.ts";
@@ -30,10 +33,59 @@ async function retry<T>(what: string, fn: () => Promise<T>, tries = 8): Promise<
 }
 const mk = await retry("loading Phoenix market accounts", async () => marketAccounts(await market("SOL"), (await client.pda.getLogAuthorityAddress()) as string));
 const chain = new ForkCoolOffPorts(payer, mk);
-const store = new Store(process.env.ACCOUNT_DB ?? ":memory:");
+// A file, not memory: a restart must not erase claimed profiles and the history collected so far. (.cache is gitignored;
+// delete the file to start clean, or set ACCOUNT_DB=:memory:.) Fills made while the service is down are not recorded:
+// on restart each leader is re-baselined at its current position.
+const dbPath = process.env.ACCOUNT_DB ?? new URL("../../.cache/account.db", import.meta.url).pathname;
+mkdirSync(dirname(dbPath), { recursive: true });
+const store = new Store(dbPath);
 const indexer = new Indexer(new HttpRpc(FORK_RPC), store, { guardProgramId: GUARD_PROGRAM_ID, log: () => {} });
 
+// Leaders' fills and equity. Fork stand-in for Phoenix's fill stream: the fill source infers fills from position
+// changes (so no realized P&L); equity is sampled from Hawkeye, so curves and drawdown are real points.
+const TRACKED_SYMBOLS = (process.env.LEADER_MARKETS ?? "SOL,BTC,ETH,NVDA").split(",");
+const listed = await retry("loading Phoenix markets", () => allMarkets());
+const assets = listed.filter((m) => TRACKED_SYMBOLS.includes(m.symbol));
+const phoenixMarkets = await retry("loading market accounts", () => PhoenixMarkets.load(mk.logAuthority, assets.map((m) => m.assetId)));
+const fills = new OnChainFillSource(phoenixMarkets, Object.fromEntries(assets.map((m) => [m.assetId, m.symbol])), assets.map((m) => m.assetId));
+const baselined = new Set<string>();
+const lastSample = new Map<string, number>();
+const SAMPLE_EVERY_S = Number(process.env.EQUITY_SAMPLE_SECS ?? 30);
+let ticking = false;
+async function tick() {
+  if (ticking) return;
+  ticking = true;
+  try {
+    await indexer.syncGuardEvents();
+    for (const leader of store.trackedLeaders()) {
+      try {
+        if (!baselined.has(leader)) { await fills.baseline(leader); baselined.add(leader); }
+        const wall = Math.floor(Date.now() / 1000);
+        if (wall - (lastSample.get(leader) ?? 0) >= SAMPLE_EVERY_S) {
+          store.addEquity(leader, wall, (await chain.margin(leader)).equity);
+          lastSample.set(leader, wall);
+        }
+      } catch (e) {
+        console.error("leader sample failed:", (e instanceof Error ? e.message : "error").replace(/api-key=[^&\s"]+/g, "api-key=***").slice(0, 160));
+      }
+    }
+    await indexer.syncFills(fills);
+  } catch (e) {
+    console.error("background tick failed:", (e instanceof Error ? e.message : "error").replace(/api-key=[^&\s"]+/g, "api-key=***").slice(0, 160));
+  } finally {
+    ticking = false;
+  }
+}
+
+const marketMeta = new Map(listed.map((m) => {
+  const md = (m as unknown as { metadata?: { assetClass?: string | null; name?: string; logoUri?: string | null } }).metadata ?? {};
+  return [m.assetId, { symbol: m.symbol, name: md.name, assetClass: md.assetClass ?? null, logo: md.logoUri ?? null }] as const;
+}));
+
 const ports: AccountPorts = {
+  async leaders() {
+    return buildLeaderCards(store, marketMeta, Math.floor(Date.now() / 1000));
+  },
   async traders() {
     const r = await rpc.getProgramAccounts(address(GUARD_PROGRAM_ID), { encoding: "base64", filters: [{ dataSize: BigInt(LIMITS_LEN) }] } as never).send();
     return (r as unknown as { account: { data: [string, string] } }[]).map((a) => {
@@ -61,4 +113,6 @@ const ports: AccountPorts = {
   sync: async () => void (await indexer.syncGuardEvents()),
 };
 
+setInterval(tick, Number(process.env.TICK_MS ?? 8_000));
+void tick();
 createAccountServer(ports, store).listen(PORT, "127.0.0.1", () => console.log(`account api on http://127.0.0.1:${PORT}`));

@@ -6,6 +6,8 @@ import { createServer, type Server } from "node:http";
 import type { Store } from "../lib/db.ts";
 import type { Limits } from "../lib/limits.ts";
 import type { ExitAccount } from "../lib/exit.ts";
+import { ApiError, claimLeader, type ClaimRequest } from "../leaderboard/api.ts";
+import type { LeaderCard } from "../leaderboard/view.ts";
 import { buildAccountView, type AccountView, type EventRow, type MarketMeta } from "./view.ts";
 
 export interface AccountPorts {
@@ -17,6 +19,19 @@ export interface AccountPorts {
   now(): Promise<bigint> | bigint;
   /** Pull new guard events into the store (throttled by the server). */
   sync(): Promise<void>;
+  /** Discover cards: tracked leaders ranked from indexed data. */
+  leaders(): Promise<LeaderCard[]>;
+}
+
+async function readBody(req: import("node:http").IncomingMessage, limit = 16_384): Promise<string> {
+  let n = 0;
+  const chunks: Buffer[] = [];
+  for await (const c of req) {
+    n += (c as Buffer).length;
+    if (n > limit) throw new ApiError(413, "body too large");
+    chunks.push(c as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -50,13 +65,19 @@ export function createAccountServer(ports: AccountPorts, store: Store, o: { orig
   };
   return createServer(async (req, res) => {
     const send = (status: number, body: unknown) => {
-      res.writeHead(status, { "content-type": "application/json", ...(allowed(req.headers.origin) ? { "access-control-allow-origin": allowed(req.headers.origin) as string, vary: "origin" } : {}), "cache-control": "no-store" });
+      res.writeHead(status, { "content-type": "application/json", "access-control-allow-methods": "GET,POST", "access-control-allow-headers": "content-type", ...(allowed(req.headers.origin) ? { "access-control-allow-origin": allowed(req.headers.origin) as string, vary: "origin" } : {}), "cache-control": "no-store" });
       res.end(JSON.stringify(body));
     };
     try {
       if (req.method === "OPTIONS") return send(204, {});
-      if (req.method !== "GET") return send(405, { error: "read-only" });
       const path = new URL(req.url ?? "/", "http://x").pathname;
+      if (req.method === "POST" && path === "/api/leaders/claim") {
+        // Signature-checked inside claimLeader: only the wallet that owns the trader account can name it.
+        const body = JSON.parse(await readBody(req)) as ClaimRequest;
+        return send(200, claimLeader(store, body, Math.floor(Date.now() / 1000)));
+      }
+      if (req.method !== "GET") return send(405, { error: "read-only" });
+      if (path === "/api/leaders") return send(200, await ports.leaders());
       if (path === "/api/accounts") return send(200, await ports.traders());
       const m = /^\/api\/account\/([^/]+)$/.exec(path);
       if (m) {
@@ -67,6 +88,8 @@ export function createAccountServer(ports: AccountPorts, store: Store, o: { orig
       }
       return send(404, { error: "not found" });
     } catch (e) {
+      if (e instanceof ApiError) return send(e.status, { error: e.message });
+      if (e instanceof SyntaxError) return send(400, { error: "invalid JSON" });
       // Never echo internals (an RPC url can carry a key).
       console.error("account api:", e instanceof Error ? e.message.replace(/api-key=[^&\s"]+/g, "api-key=***") : "error");
       return send(502, { error: "could not read chain state" });

@@ -17,6 +17,15 @@ export interface AccountView {
   escape: null | { home: string; homeDelaySecs: number; pendingHome: string | null; pendingReadyTs: number | null };
   feed: FeedItem[];
 }
+export interface LeaderCard {
+  trader: string; name: string | null;
+  kind: "Crypto" | "Stocks" | "Mixed" | "Other" | "New";
+  markets: { symbol: string; logo: string | null }[];
+  followers: number; feeBps: number | null;
+  return30Pct: number | null; drawdown30Pct: number | null; riskDots: number | null;
+  curve: number[]; trades: number; historyDays: number;
+  ranked: boolean; note: string | null; unverified: string | null;
+}
 export interface AccountRef { trader: string; owner: string }
 
 async function getJson<T>(path: string): Promise<T> {

@@ -23,16 +23,3 @@ export const MARKETS = [
 ] as const;
 
 export const LOGO: Record<string, string> = Object.fromEntries(MARKETS.map((m) => [m.sym, m.logo]));
-
-export interface Leader {
-  id: string; name: string; handle: string; kind: "Crypto" | "Stocks"; ret30: number; dd: number; risk: number;
-  followers: number; fee: number; curve: number[];
-}
-export const LEADERS: Leader[] = [
-  { id: "l1", name: "Kestrel", handle: "7xKe…f3Qa", kind: "Crypto", ret30: 18.4, dd: 6.1, risk: 3, followers: 412, fee: 0.5, curve: [10, 12, 11, 14, 16, 15, 19, 22, 21, 26, 29, 31] },
-  { id: "l2", name: "Halcyon", handle: "9mWb…2LdP", kind: "Stocks", ret30: 11.2, dd: 3.4, risk: 2, followers: 289, fee: 0.4, curve: [10, 11, 11, 12, 13, 13, 14, 16, 15, 17, 18, 19] },
-  { id: "l3", name: "Northwind", handle: "4aRt…Zs8c", kind: "Crypto", ret30: 34.9, dd: 18.7, risk: 5, followers: 1043, fee: 1.0, curve: [10, 16, 12, 20, 15, 27, 22, 30, 24, 38, 33, 41] },
-  { id: "l4", name: "Brackish", handle: "Dp3Y…q1Vn", kind: "Stocks", ret30: 7.8, dd: 2.2, risk: 1, followers: 156, fee: 0.3, curve: [10, 10.5, 11, 11.2, 11.6, 11.4, 12, 12.4, 12.9, 13.1, 13.6, 14] },
-  { id: "l5", name: "Ironbark", handle: "Hv6N…c9Ke", kind: "Crypto", ret30: 22.6, dd: 9.9, risk: 4, followers: 640, fee: 0.75, curve: [10, 13, 12, 15, 14, 18, 17, 21, 20, 24, 23, 27] },
-  { id: "l6", name: "Seaglass", handle: "Cq1P…m7Tt", kind: "Stocks", ret30: 14.9, dd: 5.3, risk: 3, followers: 331, fee: 0.5, curve: [10, 12, 11, 13, 14, 13, 15, 17, 16, 18, 19, 20] },
-];

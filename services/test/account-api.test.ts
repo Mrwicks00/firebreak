@@ -19,6 +19,7 @@ function ports(over: Partial<AccountPorts> = {}): AccountPorts {
     markets: async () => new Map(),
     now: () => limits.windowStartTs + 5n,
     sync: async () => {},
+    leaders: async () => [],
     ...over,
   };
 }
@@ -75,5 +76,16 @@ test("CORS: loopback origins are echoed, other sites get nothing", async () => {
     assert.equal(await get("http://127.0.0.1:3000"), "http://127.0.0.1:3000");
     assert.equal(await get("https://evil.example"), null);
     assert.equal(await get("http://localhost.evil.example:3000"), null);
+  });
+});
+
+test("GET /api/leaders serves the cards; claim rejects junk and bad signatures", async () => {
+  await withServer(ports({ leaders: async () => [{ trader: "T" } as never] }), async (base) => {
+    assert.deepEqual(await (await fetch(`${base}/api/leaders`)).json(), [{ trader: "T" }]);
+    const post = (body: string) => fetch(`${base}/api/leaders/claim`, { method: "POST", body, headers: { "content-type": "application/json" } });
+    assert.equal((await post("{not json")).status, 400);
+    const bad = await post(JSON.stringify({ ownerWallet: limits.owner, traderAccount: limits.traderAccount, displayName: "X", nonce: String(Math.floor(Date.now() / 1000)), signature: "AAAA" }));
+    assert.ok([400, 401].includes(bad.status), "a wallet that does not own the trader account, or a bad signature, is refused");
+    assert.equal((await post("x".repeat(20_000))).status, 413);
   });
 });
