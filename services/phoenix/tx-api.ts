@@ -342,6 +342,8 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
       } catch (e) {
         const code = guardCode(e);
         const known = GUARD_ERRORS.find((x) => x.code === code);
+        const ctx = (e as { context?: { logs?: string[] } }).context;
+        console.error("tx refused:", (e as Error).message, ...(ctx?.logs ? ["\n" + ctx.logs.join("\n")] : []));
         throw new ApiError(422, known ? `${known.name} (${known.code}): ${known.explain}` : `the network refused the transaction${code !== null ? ` (code ${code})` : ""}`);
       }
       for (let i = 0; i < 60; i++) {
