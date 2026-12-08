@@ -7,7 +7,7 @@
 - [x] Surfpool installed (v1.9.0, `.cache/bin`); local mainnet fork running on Helius RPC (`scripts/fork-start.sh`).
 - [x] Firebreak program deploys to the fork (`surfnet_writeProgram`); collateral funding script (`surfnet_setTokenAccount`) in `scripts/fork-setup.sh`.
 - [x] Phoenix trader account creatable on the fork without an invite: `register_trader` works; activation (capability flags) needs the delegated-onboarder step, emulated on the fork (docs/13).
-- [ ] Optional: confirm whether Phoenix devnet program `phDEVv4w6…` is live.
+- [x] Devnet checked 2026-12-08: Phoenix is NOT on devnet. `phDEVv4w6…` and the mainnet program `Etrn…` both return no account on devnet. `phDEVv4w6…` is Phoenix's "beta" deployment and exists on MAINNET (executable). So no devnet demo of the guard with real Phoenix; the fork stays the demo.
 
 ## 1. Harden the gate
 - [x] Assert Phoenix's exact error before delegation (`IncorrectAuthority`, logged by Phoenix itself).
