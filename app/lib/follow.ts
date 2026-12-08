@@ -11,7 +11,7 @@ export interface Stage { id: string; label: string; fork?: boolean; state: Stage
 export interface FollowChoice { boxUsd: number; sizeRatioBps: number; market: string; weekendReduced: boolean }
 
 const FORK_DEPOSIT_USD = 1_000;
-const MIN_SOL = 5_000_000; // lamports a wallet needs to pay fees
+const MIN_SOL = 100_000_000; // 0.1 SOL: opening a Phoenix account alone needs ~0.028 SOL of rent, plus fees
 
 type Built = { transactions: { label: string; tx: string }[] };
 
