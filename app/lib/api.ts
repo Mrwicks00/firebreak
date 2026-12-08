@@ -103,3 +103,12 @@ export interface BoxView {
   equityUsd: number | null; liquidatable: boolean; hasPosition: boolean | null;
 }
 export interface FollowingRow { leader: string; name: string | null; sizePct: number; maxLossUsd: number; feeBps: number; sinceTs: number; box?: BoxView | null }
+
+/** Agents allowed to trade on an account, what each did, and every refusal explained (services/account/agents.ts). */
+export interface AgentRow {
+  key: string; role: string; maxOrderUsd: number | null; expiresTs: number | null; status: "active" | "expired";
+  allowed: number; refused: number; lastTs: number | null; topRefusal: { code: number; name: string; times: number } | null;
+}
+export interface AgentActivity { ts: number; key: string; ok: boolean; text: string; why: string; next: string | null; code: number | null }
+export interface AgentsView { trader: string; now: number; unknownKeys: string[]; agents: AgentRow[]; activity: AgentActivity[]; totals: { allowed: number; refused: number } }
+export interface OrderVerdict { verdict: "allowed" | "refused" | "unavailable"; code: number | null; name: string | null; explain: string; next: string | null; tested: string }

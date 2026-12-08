@@ -46,7 +46,8 @@ export async function airdrop(to: string, sol = 100) {
 }
 
 /** Sign and send; `signers` are added to every instruction so account-meta signers resolve. */
-export async function send(instructions: Instruction[], feePayer: KeyPairSigner, extra: KeyPairSigner[] = []): Promise<string> {
+/** `skipPreflight`: let a transaction the guard will refuse land (and fail) on chain, so its `OrderRefused` event is recorded. */
+export async function send(instructions: Instruction[], feePayer: KeyPairSigner, extra: KeyPairSigner[] = [], opts: { skipPreflight?: boolean } = {}): Promise<string> {
   const all = [feePayer, ...extra];
   const ixs = instructions.map((i) => addSignersToInstruction(all, i));
   const { value: bh } = await rpc.getLatestBlockhash().send();
@@ -58,7 +59,7 @@ export async function send(instructions: Instruction[], feePayer: KeyPairSigner,
   );
   const tx = await signTransactionMessageWithSigners(msg);
   const sig = getSignatureFromTransaction(tx);
-  await sendTransactionWithoutConfirmingFactory({ rpc })(tx as never, { commitment: "confirmed", skipPreflight: false });
+  await sendTransactionWithoutConfirmingFactory({ rpc })(tx as never, { commitment: "confirmed", skipPreflight: opts.skipPreflight ?? false });
   for (let i = 0; i < 40; i++) {
     const st = (await rpc.getSignatureStatuses([sig as never]).send()).value[0];
     if (st?.err) throw new Error(`tx ${sig} failed: ${JSON.stringify(st.err, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}`);

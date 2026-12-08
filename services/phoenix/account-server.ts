@@ -13,6 +13,7 @@ import { readTrader } from "./adapters.ts";
 import { buildLeaderCards } from "../leaderboard/view.ts";
 import { createAccountServer, type AccountPorts } from "../account/api.ts";
 import { decodeExit } from "../lib/exit.ts";
+import { decodeCaller } from "../lib/callers.ts";
 import { decodeLimits, LIMITS_LEN } from "../lib/limits.ts";
 import { Indexer } from "../indexer/indexer.ts";
 import { HttpRpc } from "../lib/rpc.ts";
@@ -109,6 +110,11 @@ const ports: AccountPorts = {
       topUpReadyTs: b.topUpReadyTs, equityUsd: m ? Number(m.equity) / 1e6 : null, liquidatable: m?.liquidatable ?? false,
       hasPosition: t ? t.positions.entries.some((e) => BigInt(e.value.baseLotPosition) !== 0n) : null,
     };
+  },
+  async callers(trader, keys) {
+    if (keys.length === 0) return [];
+    const r = await rpc.getMultipleAccounts(keys.map((k) => address(pdas.caller(trader, k))), { encoding: "base64" }).send();
+    return r.value.flatMap((a) => (a ? [decodeCaller(Buffer.from(a.data[0], "base64"))] : [])).filter((c): c is NonNullable<typeof c> => c !== null);
   },
   async exit(owner) {
     const r = await rpc.getAccountInfo(address(pdas.exit(owner)), { encoding: "base64" }).send();

@@ -13,7 +13,7 @@ Next.js + Tailwind, wallet adapter (Solflare first, Phantom). Mobile-first layou
 8. **Verify:** links to on-chain proofs and the verify-it-yourself script.
 
 ## Built (section 10)
-Consolidated into three pages by design (fewer, tighter screens): `/` product + verify, `/discover` leaderboard + follow flow, `/account` my account + escape hatch. Not built yet: leader profile page, operator console, agent page, wallet adapter. See `app/README.md`.
+Consolidated into three pages by design (fewer, tighter screens): `/` product + verify, `/discover` leaderboard + follow flow, `/account` my account + escape hatch. Also built: `/agents` (below). Not built yet: leader profile page, operator console. See `app/README.md`.
 
 ### `/account` reads live chain state
 No mock data on this page. A read-only service (`services/phoenix/account-server.ts`, port 8787, `GET /api/accounts`, `GET /api/account/:trader`) decodes the `Limits` and `Exit` accounts, reads equity and liquidatable from Hawkeye, and builds the feed from indexed guard events. The pure part is `services/account/view.ts` (tested); the page polls every 4 s and keeps the last good data if a refresh fails. Run it: `cd services/phoenix && node account-server.ts` (needs the fork up).
@@ -59,3 +59,14 @@ No mock data on this page. A read-only service (`services/phoenix/account-server
 - **Escape hatch:** boxes are separate accounts; the hatch covers only the account it is turned on for. An escape-hatch account cannot create boxes, because only the guard could sign for it and the guard never moves money between accounts. The product page says this.
 - **Proven with:** `services/phoenix/e2e-wallet-box.ts` (fresh key against the account API on the fork: open, top up, refuse an oversized top-up, stop, money back) and `e2e-wallet-ui.ts` (the real app in headless Chrome with a mock wallet: connect, follow into a box, top up, stop). The older `follow`/`pause`/`revoke` flows still exist in the API and `e2e-wallet-follow.ts`; the app no longer offers the cross-margin follow.
 - **Copy engine:** a link with a box trades the box (equity read from the box, so size follows the box's money); the link stays keyed by the parent.
+
+## Agents page (`/agents`)
+How an AI agent, bot or manager trades through Firebreak. Real data, wallet-signed, no key in the app.
+- **Allow an agent** (`agent_connect`): paste the agent's public key, set the largest single order and how long the permission lasts. One wallet batch: if the account has no guard yet it also creates the limits and delegates to the guard (same rules as the follow flow), then `register_caller` (role agent, cap, expiry). Refuses your own wallet as the agent key and a key that is already allowed.
+- **Test an order** (`POST /api/tx/check`): simulates a guarded market order from a chosen key against the live guard and live price. Nothing is sent and no key is needed. Returns allowed, or the guard's code, name, plain reason and what to change; a key that was never allowed shows 6002.
+- **Your agents** (`GET /api/agents/:trader`): every allowed agent with cap, expiry, allowed/refused counts and its most common refusal. Callers cannot be listed from chain (a caller account has no trader field), so the keys come from the account's own order events plus keys this browser remembers. Orders from an unallowed key are flagged.
+- **What your agents did**: the order events by agent, each refusal with its reason and next step.
+- **Stop allowing** (`agent_remove`): `remove_caller`, one signature. The next order from that key is refused (6002).
+- An agent can place and cancel orders and reduce positions. It cannot withdraw, change limits or add keys (owner-only instructions).
+- Refusals are recorded only when the failed transaction lands: an agent that sends with preflight on gets the error back but leaves no event. The page says so.
+- Test: `services/phoenix/e2e-agent.ts` (API, fresh keys on the fork) and `e2e-agent-ui.ts` (the real page with a mock wallet).

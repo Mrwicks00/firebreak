@@ -8,6 +8,7 @@ import WalletButton from "@/components/WalletButton";
 const LINKS = [
   { href: "/", label: "Product" },
   { href: "/discover", label: "Discover" },
+  { href: "/agents", label: "Agents" },
   { href: "/account", label: "My account" },
 ];
 
@@ -26,7 +27,7 @@ export function Logo({ className = "" }: { className?: string }) {
 export default function Nav() {
   const path = usePathname();
   // Account and Discover read live data; the product page is static, with illustrations labelled as such.
-  const onLive = path.startsWith("/account") || path.startsWith("/discover");
+  const onLive = path.startsWith("/account") || path.startsWith("/discover") || path.startsWith("/agents");
   const api = usePoll<AccountRef[]>(onLive ? "/api/accounts" : null, 10000);
   const status: "live" | "offline" | "demo" = !onLive ? "demo" : api.data ? "live" : api.error ? "offline" : "demo";
   return (

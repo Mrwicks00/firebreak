@@ -197,6 +197,10 @@ export function registerCallerData(caller: string, role: number, maxNotionalUsd:
   return new Writer().u8(IX.REGISTER_CALLER).bytes(decodeBase58(caller)).u8(role).u64(maxNotionalUsd).i64(expiresTs).finish();
 }
 
+export function removeCallerData(caller: string): Uint8Array {
+  return new Writer().u8(IX.REMOVE_CALLER).bytes(decodeBase58(caller)).finish();
+}
+
 export function registerOperatorData(builderCode: string, feeBps: number, name: string): Uint8Array {
   const n = new Uint8Array(32);
   n.set(new TextEncoder().encode(name).slice(0, 32));

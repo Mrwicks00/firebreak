@@ -17,13 +17,14 @@ import { allMarkets, computeBudget, exchangeKeys, guardCode, marketAccounts, mid
 import { readTrader } from "./adapters.ts";
 import { decodeCopyLink, type CopyLinkView } from "../lib/copylink.ts";
 import {
-  IX, Side, followInstruction, followIsolatedInstruction, guardedReduceOnly, initLimitsData, queueTopUpInstruction, registerCallerData, unfollowIsolatedInstruction,
+  IX, Side, followInstruction, followIsolatedInstruction, guardedMarketOrder, guardedReduceOnly, removeCallerData, initLimitsData, queueTopUpInstruction, registerCallerData, unfollowIsolatedInstruction,
   type Rules, type TxInstruction,
 } from "../lib/ix.ts";
 import { decodeBase58 } from "../lib/base58.ts";
-import { GUARD_ERRORS } from "../lib/errors.ts";
+import { GUARD_ERRORS, guardCodeFromTxError, guardError } from "../lib/errors.ts";
+import { nextStepFor } from "../sample-agent/explain.ts";
 import { ApiError } from "../leaderboard/api.ts";
-import type { BuildRequest, TxPorts, WalletStatus } from "../account/api.ts";
+import type { BuildRequest, OrderCheck, OrderVerdict, TxPorts, WalletStatus } from "../account/api.ts";
 
 const SYSTEM = "11111111111111111111111111111111";
 const USDC = "PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A";
@@ -46,6 +47,12 @@ async function unsigned(wallet: string, ixs: Instruction[]): Promise<string> {
     (m) => appendTransactionMessageInstructions(ixs, m),
   );
   return getBase64EncodedWireTransaction(compileTransaction(msg));
+}
+
+/** The chain clock (the fork's is slot-driven, not the wall clock): Clock sysvar `unix_timestamp`. */
+async function chainNow(): Promise<bigint> {
+  const r = await rpc.getAccountInfo(address("SysvarC1ock11111111111111111111111111111111"), { encoding: "base64" }).send();
+  return Buffer.from(r.value!.data[0], "base64").readBigInt64LE(32);
 }
 
 export interface ForkTxOpts { engineKey: string; logAuthority: string }
@@ -294,6 +301,44 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
         out.push({ label: "Start copying", tx: await unsigned(wallet, [computeBudget(1_400_000), toKit(fol)]) });
         return out;
       }
+      if (req.action === "agent_connect") {
+        if (!(await exists(trader))) throw new ApiError(409, "create and fund your Phoenix account first");
+        const callerPda = pdas.caller(trader, req.agentKey);
+        if (await exists(callerPda)) throw new ApiError(409, "that key is already allowed; remove it first to change its terms");
+        const setup: Instruction[] = [];
+        if (!(await exists(pdas.limits(trader)))) {
+          const rules = await rulesFor(req.markets, req.maxLossUsd, req.weekendReduced);
+          setup.push(toKit({
+            programId: GUARD_PROGRAM_ID,
+            accounts: [
+              { pubkey: wallet, isSigner: true, isWritable: true }, { pubkey: trader, isSigner: false, isWritable: false },
+              { pubkey: pdas.limits(trader), isSigner: false, isWritable: true }, { pubkey: SYSTEM, isSigner: false, isWritable: false },
+            ],
+            data: initLimitsData(rules),
+          }));
+          setup.push((await client.ixs.buildDelegateTrader({ traderWallet: wallet, traderPdaIndex: 0, traderSubaccountIndex: 0, newPositionAuthority: address(pdas.guard(trader)) })) as never);
+        }
+        const expires = req.expiresHours > 0 ? (await chainNow()) + BigInt(req.expiresHours) * 3_600n : 0n;
+        setup.push(toKit({
+          programId: GUARD_PROGRAM_ID,
+          accounts: [
+            { pubkey: wallet, isSigner: true, isWritable: true }, { pubkey: pdas.limits(trader), isSigner: false, isWritable: false },
+            { pubkey: callerPda, isSigner: false, isWritable: true }, { pubkey: SYSTEM, isSigner: false, isWritable: false },
+          ],
+          data: registerCallerData(req.agentKey, 0 /* agent */, BigInt(Math.round(req.maxOrderUsd * 1e6)), expires),
+        }));
+        return [{ label: "Put the guard on your account and allow the agent", tx: await unsigned(wallet, setup) }];
+      }
+      if (req.action === "agent_remove") {
+        const callerPda = pdas.caller(trader, req.agentKey);
+        if (!(await exists(callerPda))) throw new ApiError(409, "that key is not registered on your account");
+        const ix: TxInstruction = {
+          programId: GUARD_PROGRAM_ID,
+          accounts: [{ pubkey: wallet, isSigner: true, isWritable: true }, { pubkey: pdas.limits(trader), isSigner: false, isWritable: false }, { pubkey: callerPda, isSigner: false, isWritable: true }],
+          data: removeCallerData(req.agentKey),
+        };
+        return [{ label: "Stop allowing this agent", tx: await unsigned(wallet, [toKit(ix)]) }];
+      }
       if (req.action === "follow_box" || req.action === "box_top_up" || req.action === "box_stop") return buildBox(req, wallet, trader);
       if (req.action === "pause" || req.action === "resume" || req.action === "revoke") {
         if (!(await exists(pdas.limits(trader)))) throw new ApiError(409, "this wallet has no guard to change");
@@ -333,6 +378,30 @@ export function forkTxPorts(o: ForkTxOpts): TxPorts {
         return [{ label: req.action === "pause" ? "Stop all activity" : "Queue resuming (waits out your loosening delay)", tx: await unsigned(wallet, [toKit(ix)]) }];
       }
       throw new ApiError(400, "unknown action");
+    },
+
+    // Would the guard let this agent's market order through right now? Simulated against live state; nothing is sent
+    // and no key is needed (the agent key is named as a signer but the simulation does not verify signatures).
+    async checkOrder(req: OrderCheck): Promise<OrderVerdict> {
+      const trader = await traderOf(req.wallet);
+      if (!(await exists(pdas.limits(trader)))) throw new ApiError(409, "this wallet has no guard yet: connect an agent first");
+      const m = (await allMarkets()).find((x) => x.symbol === req.market);
+      if (!m) throw new ApiError(400, `unknown market ${req.market}`);
+      const px = await midUsd(req.market);
+      if (!(px > 0)) throw new ApiError(409, `${req.market} has no price right now`);
+      const lots = BigInt(Math.max(1, Math.floor((req.sizeUsd / px) * dec(m))));
+      const slip = req.side === "buy" ? 1.002 : 0.998; // a price limit 0.2% from the market: the guard refuses a market order without one
+      const mk = await marketAccounts(m, o.logAuthority);
+      const ix = guardedMarketOrder(GUARD_PROGRAM_ID, trader, req.agentKey, mk, { side: req.side === "buy" ? Side.Bid : Side.Ask, priceInTicks: usdToTicks(m, px * slip), numBaseLots: lots });
+      const tx = await unsigned(req.wallet, [computeBudget(1_400_000), toKit(ix)]);
+      const tested = `${req.side === "buy" ? "Buy" : "Sell"} about $${req.sizeUsd.toLocaleString("en-US")} of ${req.market} (${Number(lots) / dec(m)} ${req.market} at ${px.toFixed(2)}), sent by key ${req.agentKey.slice(0, 4)}…${req.agentKey.slice(-4)}`;
+      const sim = await rpc.simulateTransaction(tx as never, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" } as never).send();
+      const err = (sim.value as { err: unknown }).err;
+      if (!err) return { verdict: "allowed", code: null, name: null, explain: "Every check passed: caller, market, size, price band, loss budget, session and leverage.", next: null, tested };
+      const code = guardCodeFromTxError(JSON.parse(JSON.stringify(err, (_k, v) => (typeof v === "bigint" ? Number(v) : v))));
+      if (code === undefined) return { verdict: "unavailable", code: null, name: null, explain: "The guard did not refuse this, but the venue could not take it right now (for example no liquidity on the test network).", next: null, tested };
+      const g = guardError(code);
+      return { verdict: "refused", code, name: g?.name ?? String(code), explain: g?.explain ?? "The guard refused it.", next: nextStepFor(code) ?? null, tested };
     },
 
     async send(txB64: string) {

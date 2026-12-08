@@ -34,6 +34,9 @@ const NEXT_STEP: Record<number, string> = {
   8004: "Choose a home-wallet change delay of at least 24 hours.",
 };
 
+/** What can be done about a refusal code, and by whom (undefined when there is nothing specific). */
+export const nextStepFor = (code: number): string | undefined => NEXT_STEP[code];
+
 export interface OrderIntent {
   marketName: string;
   side: "bid" | "ask";

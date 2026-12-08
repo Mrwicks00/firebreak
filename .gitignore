@@ -5,3 +5,4 @@ node_modules/
 *.keypair.json
 third_party/rise-public/
 .cache/
+*.tsbuildinfo
