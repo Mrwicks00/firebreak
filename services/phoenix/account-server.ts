@@ -131,4 +131,5 @@ const ports: AccountPorts = {
 
 setInterval(tick, Number(process.env.TICK_MS ?? 8_000));
 void tick();
-createAccountServer(ports, store).listen(PORT, "127.0.0.1", () => console.log(`account api on http://127.0.0.1:${PORT}`));
+// Public demo: ALLOWED_ORIGIN = the website's address (only it may call the API from a browser); TRUST_PROXY=1 behind Caddy.
+createAccountServer(ports, store, { origin: process.env.ALLOWED_ORIGIN || undefined, trustProxy: process.env.TRUST_PROXY === "1" }).listen(PORT, "127.0.0.1", () => console.log(`account api on http://127.0.0.1:${PORT}`));

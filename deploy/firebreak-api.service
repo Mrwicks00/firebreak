@@ -1,0 +1,14 @@
+[Unit]
+Description=Firebreak account API
+After=firebreak-fork.service
+Requires=firebreak-fork.service
+[Service]
+User=__USER__
+WorkingDirectory=__HOME__/firebreak/services/phoenix
+EnvironmentFile=__HOME__/firebreak/.env
+Environment=PORT=8787 TRUST_PROXY=1 NODE_OPTIONS=--dns-result-order=ipv4first
+ExecStart=/usr/bin/node account-server.ts
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

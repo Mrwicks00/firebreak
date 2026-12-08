@@ -142,7 +142,21 @@ export async function accountView(ports: AccountPorts, store: Store, trader: str
   return buildAccountView({ limits, equity: margin?.equity ?? null, liquidatable: margin?.liquidatable ?? false, exit: mine, events, markets, now: Number(now) });
 }
 
-export function createAccountServer(ports: AccountPorts, store: Store, o: { origin?: string; syncEveryMs?: number } = {}): Server {
+/** Per-client request limiter (fixed window, in memory). Returns true when the request may go ahead. */
+export function makeLimiter(max: number, windowMs: number, now: () => number = Date.now) {
+  const hits = new Map<string, { n: number; reset: number }>();
+  return (key: string): boolean => {
+    const t = now();
+    if (hits.size > 5_000) for (const [k, v] of hits) if (v.reset <= t) hits.delete(k);
+    const h = hits.get(key);
+    if (!h || h.reset <= t) { hits.set(key, { n: 1, reset: t + windowMs }); return true; }
+    return ++h.n <= max;
+  };
+}
+
+export function createAccountServer(ports: AccountPorts, store: Store, o: { origin?: string; syncEveryMs?: number; trustProxy?: boolean } = {}): Server {
+  // Public demo limits (docs/15): the free-money endpoints are the ones worth abusing; building and relaying are cheaper.
+  const faucetOk = makeLimiter(3, 3_600_000), forkOk = makeLimiter(20, 3_600_000), txOk = makeLimiter(120, 60_000);
   // Local app only: echo the caller's origin when it is a loopback address (localhost and 127.0.0.1 are different origins).
   const allowed = (h: string | undefined) => (o.origin ? (h === o.origin ? h : undefined) : /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(h ?? "") ? h : undefined);
   let lastSync = 0;
@@ -167,6 +181,11 @@ export function createAccountServer(ports: AccountPorts, store: Store, o: { orig
         return send(200, claimLeader(store, body, Math.floor(Date.now() / 1000)));
       }
       if (req.method === "POST" && path.startsWith("/api/tx/") || req.method === "POST" && path.startsWith("/api/fork/")) {
+        // Behind Caddy the real client is the first x-forwarded-for entry; otherwise it is the socket peer.
+        const fwd = o.trustProxy ? String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() : "";
+        const who = fwd || req.socket.remoteAddress || "unknown";
+        const allowedNow = path === "/api/fork/faucet" ? faucetOk(who) : path.startsWith("/api/fork/") ? forkOk(who) : txOk(who);
+        if (!allowedNow) return send(429, { error: "Too many requests from your address. Wait a little and try again." });
         const tx = ports.tx;
         if (!tx) return send(404, { error: "not found" });
         const body = JSON.parse(await readBody(req, 8_192)) as Record<string, unknown>;

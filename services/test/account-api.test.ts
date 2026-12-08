@@ -161,3 +161,12 @@ test("followingOf lists only active links of that follower, with the claimed nam
   assert.deepEqual(followingOf(store, "me"), [{ leader: "leaderA", name: "Alice", sizePct: 50, maxLossUsd: 50, feeBps: 10, sinceTs: 100 }]);
   assert.deepEqual(followingOf(store, "nobody"), []);
 });
+
+test("the limiter lets a client through up to its max, then refuses until the window passes", async () => {
+  const { makeLimiter } = await import("../account/api.ts");
+  let t = 0;
+  const ok = makeLimiter(2, 1_000, () => t);
+  assert.deepEqual([ok("a"), ok("a"), ok("a"), ok("b")], [true, true, false, true]);
+  t = 1_001;
+  assert.equal(ok("a"), true, "a new window starts");
+});

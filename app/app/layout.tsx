@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Nav from "@/components/Nav";
+import DemoBanner from "@/components/DemoBanner";
 import Backdrop from "@/components/Backdrop";
 import { WalletProvider } from "@/lib/wallet";
 import { WalletModal } from "@/components/WalletButton";
@@ -17,6 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="grain min-h-screen">
         <WalletProvider>
           <Backdrop />
+          <DemoBanner />
           <Nav />
           <main className="relative z-10">{children}</main>
           <WalletModal />

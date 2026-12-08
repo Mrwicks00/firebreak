@@ -1,0 +1,11 @@
+[Unit]
+Description=Firebreak fork (Surfpool)
+After=network-online.target
+[Service]
+User=__USER__
+WorkingDirectory=__HOME__/firebreak
+ExecStart=/bin/bash scripts/fork-start.sh
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
